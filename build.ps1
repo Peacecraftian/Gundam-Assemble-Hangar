@@ -130,7 +130,8 @@ print(f"Verified {len(units)} Unit Cards, {len(remote_weapons)} Remote Weapon Sy
     & $Python -m tools.prepare_runtime_licenses
     if ($LASTEXITCODE -ne 0) { throw "Runtime license preparation failed." }
     $runtimeLicenses = Join-Path $projectRoot ".build/runtime-licenses"
-    & $Python -m PyInstaller --noconfirm --onedir --windowed --name $name --distpath $dist `
+    # The runtime asset allowlist contains no AVIF files. Pillow otherwise bundles its native decoder.
+    & $Python -m PyInstaller --exclude-module PIL.AvifImagePlugin --exclude-module PIL._avif --noconfirm --onedir --windowed --name $name --distpath $dist `
         --workpath ".build/pyinstaller" --specpath ".build" `
         --icon $appIcon --add-data "${published}:." --add-data "${runtimeLicenses}:Licenses" `
         --collect-all py_mini_racer --copy-metadata mini-racer run_companion.py

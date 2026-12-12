@@ -1,6 +1,7 @@
 import json
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from .file_hash import current_digest
@@ -63,6 +64,46 @@ def sortie_filename(printed):
     return None
 
 
+def read_manifest(cache):
+    """Read fresh metadata for build steps that edit or verify a manifest."""
+    try:
+        entries = json.loads((cache / "sources.json").read_text(encoding="utf-8"))
+        return entries if isinstance(entries, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+@lru_cache(maxsize=8)
+def _display_manifest(cache, digest):
+    # Share one parsed manifest across cards until its contents change.
+    return read_manifest(cache)
+
+
+def display_record(cache, number):
+    digest = current_digest(cache / "sources.json")
+    if digest is None:
+        return {}
+    return _display_manifest(cache, digest).get(number, {})
+
+
+def published_preview(display, number, manifest_digest):
+    """Return the verified preview path and checksum, if available."""
+    if not manifest_digest:
+        return None
+    try:
+        record = _display_manifest(display, manifest_digest)[number]
+        entry = record["variants"]["preview"]
+        filename = entry["file"]
+        if re.fullmatch(r'[A-Z0-9]+-[UT][0-9]+[A-Z]*-preview-[a-f0-9]{16}\.webp', filename):
+            path = display / filename
+            digest = current_digest(path)
+            if digest and digest == entry["sha256"]:
+                return path, digest
+    except (KeyError, TypeError):
+        pass
+    return None
+
+
 def card_image_paths(filename, directory=ASSETS, folder=UNIT_CARDS):
     if any(separator in filename for separator in ("/", "\\", ":")):
         return ()
@@ -72,15 +113,8 @@ def card_image_paths(filename, directory=ASSETS, folder=UNIT_CARDS):
     if not number:
         return (original,)
     display = directory / folder / "Display"
-    preview = display / f"{number}-preview.webp"
-    try:
-        entry = json.loads((display / 'sources.json').read_text(encoding='utf-8'))[number]['variants']['preview']
-        if re.fullmatch(r'[A-Z0-9]+-[UT][0-9]+[A-Z]*-preview-[a-f0-9]{16}\.webp', entry['file']):
-            candidate = display / entry['file']
-            if current_digest(candidate) == entry['sha256']:
-                preview = candidate
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+    verified = published_preview(display, number, current_digest(display / "sources.json"))
+    preview = verified[0] if verified else display / f"{number}-preview.webp"
     return (preview,
             directory / ".build" / "card-renders" / folder / "PNG" / f"{number}.png",
             base / "PNG" / f"{number}.png", original)

@@ -9,7 +9,8 @@ from uuid import uuid4
 from PIL import Image, __version__ as PILLOW_VERSION
 
 from .file_hash import current_digest, source_digest
-from .catalog import ASSETS, TACTICS_CARDS, UNIT_CARDS, card_image_paths, load_card_image, published_number
+from .catalog import (ASSETS, TACTICS_CARDS, UNIT_CARDS, card_image_paths, display_record,
+                      load_card_image, published_number, published_preview, read_manifest)
 
 
 DISPLAY_SIZES = {
@@ -46,14 +47,6 @@ def display_cache_path(directory, folder):
     if published_bundle(directory):
         return directory / folder / "Display"
     return directory / ".build" / ("unit-display" if folder == UNIT_CARDS else "tactics-display")
-
-
-def read_manifest(cache):
-    try:
-        entries = json.loads((cache / "sources.json").read_text(encoding="utf-8"))
-        return entries if isinstance(entries, dict) else {}
-    except (OSError, ValueError):
-        return {}
 
 
 def atomic_write(path, contents):
@@ -98,10 +91,17 @@ def recipe(folder):
 
 def display_revision(filename, folder, directory=ASSETS):
     """Key in-memory images by the same inputs as the persistent cache."""
+    cache = display_cache_path(directory, folder)
+    manifest = current_digest(cache / "sources.json")
+    settings = json.dumps(recipe(folder), sort_keys=True)
+    # Bundles use the verified preview first. Avoid probing the authoring tree
+    # or rechecking the same two files on every in-memory cache hit.
+    if cache == directory / folder / "Display":
+        preview = published_preview(cache, published_number(filename), manifest)
+        if preview and _readable(*preview):
+            return manifest, preview[1], settings
     source = preferred_source(filename, directory, folder)
-    return (current_digest(display_cache_path(directory, folder) / 'sources.json'),
-            current_digest(source) if source is not None else None,
-            json.dumps(recipe(folder), sort_keys=True))
+    return manifest, current_digest(source) if source is not None else None, settings
 
 
 def unit_portrait_crop(image, number=None):
@@ -127,7 +127,7 @@ def load_display_image(filename, variant, directory=ASSETS, *, folder, cache=Non
     size = DISPLAY_SIZES[folder][variant]
     mode = "RGB" if variant == "portrait" else "RGBA"
     number = published_number(filename)
-    record = read_manifest(cache).get(number, {})
+    record = display_record(cache, number)
     if isinstance(record, dict) and record.get("recipe") == recipe(folder):
         source = None if published_bundle(directory) else preferred_source(filename, directory, folder)
         matches = published_bundle(directory) or (source is not None and

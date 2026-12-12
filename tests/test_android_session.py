@@ -59,6 +59,17 @@ class TabletSessionTests(unittest.TestCase):
         s.undo()
         self.assertEqual(s.match.to_json(), disarmed)
 
+    def test_failed_save_does_not_leak_nested_changes_into_live_match(self):
+        self.start()
+        self.s.deploy(1)
+        other = Session(self.root)
+        self.addCleanup(other.close)
+        other.change(1, "energy", 1)
+        with self.assertRaises(SaveConflict):
+            self.s.condition(1, "Slow")
+        self.assertEqual(self.s.unit(1).statuses, [])
+        self.assertEqual(self.s.unit(1).energy, 0)
+
     def test_reserve_and_tabletop_garrison_paths(self):
         self.start()
         s = self.s

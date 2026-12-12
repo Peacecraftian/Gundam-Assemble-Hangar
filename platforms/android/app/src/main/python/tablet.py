@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
@@ -216,10 +217,9 @@ class Session:
     def _save_action(self, action, *args, **kwargs):
         if self.match.winner is not None:
             raise ValueError("This match is complete.")
-        before = self.match.to_json()
-        candidate = Match.from_json(before)
+        candidate = deepcopy(self.match)
         action(candidate, *args, **kwargs)
-        if candidate.to_json() == before:
+        if candidate == self.match:
             return
         self.revision = self.store.save(candidate, self.revision)
         self.match = candidate

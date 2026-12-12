@@ -216,14 +216,28 @@ class AssetPipelineTests(unittest.TestCase):
             self.build()
             self.assertEqual(tactics_art.fan_art(self.card.image).getpixel((5, 5)), (0, 0, 255, 255))
 
+    def test_display_reads_share_one_parse_until_the_manifest_changes(self):
+        self.build()
+        with patch('companion.catalog.read_manifest', wraps=read_manifest) as read:
+            self.assertEqual(self.pixel(), (255, 0, 0, 255))
+            self.assertEqual(self.pixel(), (255, 0, 0, 255))
+            read.assert_called_once_with(self.cache)
+            write_manifest(self.cache / 'sources.json', {})
+            self.assertEqual(card_display.display_record(self.cache, self.card.number), {})
+            self.assertEqual(read.call_count, 2)
+
     def test_published_preview_with_invalid_checksum_falls_back_to_original(self):
+        # Force downscaling so the original and its lossless preview have distinct hashes.
+        Image.new('RGB', (1492, 2088), 'red').save(self.original, lossless=True)
         self.build()
         build_display_cache([], self.root, folder=UNIT_CARDS)
         with patch('companion.asset_pipeline.STATIC_FILES', ()):
             output = publish_assets(self.root, discover_cards(self.root))
         manifest = read_manifest(output / TACTICS_CARDS / 'Display')
         preview = output / TACTICS_CARDS / 'Display' / manifest['ST01-T01']['variants']['preview']['file']
+        before = card_display.display_revision(self.card.image, TACTICS_CARDS, output)
         Image.new('RGB', (746, 1044), 'blue').save(preview, lossless=True)
+        self.assertNotEqual(before, card_display.display_revision(self.card.image, TACTICS_CARDS, output))
         # Both the display loader and its full-image fallback must reject a valid but altered derivative.
         image = load_display_image(self.card.image, 'preview', output, folder=TACTICS_CARDS)
         self.assertEqual(image.getpixel((5, 5)), (255, 0, 0, 255))

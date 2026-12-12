@@ -185,13 +185,11 @@ class TouchCardPreview(CardPreview):
 
     def acquire(self, key):
         unit_id = self.app.selected_id
-        self.app.edit(lambda draft: cycle_upgrade(draft, unit_id, key), self.app.root,
-                      refresh=self.app.refresh_unit_display)
+        self.app.edit(lambda draft: cycle_upgrade(draft, unit_id, key), self.app.root)
 
     def toggle(self, status):
         unit_id = self.app.selected_id
-        self.app.edit(lambda draft: toggle_condition(draft, unit_id, status), self.app.root,
-                      refresh=self.app.refresh_unit_display)
+        self.app.edit(lambda draft: toggle_condition(draft, unit_id, status), self.app.root)
 
     def draw(self, _event=None):
         unit = self.app.selected_unit()

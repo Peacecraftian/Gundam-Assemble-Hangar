@@ -108,11 +108,14 @@ def render_fingerprint(root, card, toolchain=None):
 
 def needed_renders(root, cards, toolchain=None):
     result = []
+    stamps = {}
     for card in cards:
         if card['missing']:
             continue
         output = root / '.build/card-renders' / card['folder']
-        stamp = read_manifest(output).get(card['number'], {})
+        if output not in stamps:
+            stamps[output] = read_manifest(output)
+        stamp = stamps[output].get(card['number'], {})
         png = output / 'PNG' / f"{card['number']}.png"
         if (stamp.get('fingerprint') != render_fingerprint(root, card, toolchain) or
                 not stamp.get('sha256') or stamp['sha256'] != source_digest(png)):

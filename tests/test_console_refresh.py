@@ -57,6 +57,29 @@ class ConsoleRefreshTests(unittest.TestCase):
         self.assertEqual(app.track.draw.call_count, 2)
         app.undo_button.state.assert_called_with(["disabled"])
 
+    def test_selection_refreshes_only_sides_whose_highlights_change(self):
+        app = self.app
+        app.match = Match.new(["Aki", "Ren"], "", 2,
+                              [["PA01-U01", "ST01-U01"], ["ST01-U06"]], load_catalog())
+        app.select_unit(2)
+        app.player_hangars[0].draw.assert_called_once()
+        app.player_hangars[1].draw.assert_not_called()
+        app.select_unit(3)
+        self.assertEqual(app.player_hangars[0].draw.call_count, 2)
+        app.player_hangars[1].draw.assert_called_once()
+        self.assertEqual(app.track.draw.call_count, 2)
+
+    def test_counter_and_undo_only_redraw_the_selected_side(self):
+        app = self.app
+        app.adjust_unit_counter("energy", 1)
+        self.assertEqual(app.match.unit(1).energy, 1)
+        app.undo()
+        self.assertEqual(app.match.unit(1).energy, 0)
+        self.assertEqual(app.preview.draw.call_count, 2)
+        self.assertEqual(app.player_hangars[0].draw.call_count, 2)
+        app.player_hangars[1].draw.assert_not_called()
+        app.track.draw.assert_not_called()
+
     def test_score_only_updates_total_without_redrawing_board(self):
         app = self.app
         app.edit(lambda match: match.record_score(0, 1, 2, "Scenario goal"), app.root)

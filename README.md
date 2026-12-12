@@ -2,7 +2,7 @@
 
 An unofficial companion for playing **Gundam Assemble with physical miniatures**. Assemble squads, set up the battlefield, track both players' units and Victory Points, and roll attacks together on a laptop, touch PC, or landscape Android tablet. Cards, scenarios, dice, and saves work offline.
 
-**[Download v1.3.0](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.3.0)** · [Windows](#windows) · [Android](#android) · [Playing a match](#playing-a-match) · [Build from source](docs/DEVELOPMENT.md)
+**[Download v1.3.1](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.3.1)** · [Windows](#windows) · [Android](#android) · [Playing a match](#playing-a-match) · [Build from source](docs/DEVELOPMENT.md)
 
 ![Windows Match Console with mirrored touch action buttons, portrait Timeline tokens, HP and Energy bars, and central Unit Card controls](docs/screenshots/match-console.png)
 
@@ -10,7 +10,9 @@ An unofficial companion for playing **Gundam Assemble with physical miniatures**
 
 ### Windows
 
-Download **Gundam-Assemble-Hangar-v1.3.0-Windows-x64.zip**, choose **Extract All**, and open **Gundam-Station/Launcher/Hangar.Launcher.exe**. Tap **Enter Hangar** to launch fullscreen. The ZIP includes the terminal launcher, game, required runtimes, and three local rules PDFs.
+For the smallest install, extract **Gundam-Assemble-Hangar-v1.3.1-Windows-x64-Standalone.zip** and open **Gundam Assemble Hangar/Gundam Assemble Hangar.exe**. Keep the folder together. Standalone saves live in `%LOCALAPPDATA%\Gundam Assemble Companion` separately from station saves.
+
+For the full station, download **Gundam-Assemble-Hangar-v1.3.1-Windows-x64.zip**, choose **Extract All**, and open **Gundam-Station/Launcher/Hangar.Launcher.exe**. Tap **Enter Hangar** to launch fullscreen. The ZIP includes the terminal launcher, game, required runtimes, and three local rules PDFs.
 
 Either header screw toggles Hangar fullscreen. **Esc** restores window mode. Close Hangar to return to the terminal, or use **Maintenance → Return to desktop** to leave the launcher. The included README explains optional startup at Windows sign-in.
 
@@ -18,11 +20,11 @@ Station saves live in **Gundam-Station/Data**. When updating, close both program
 
 ### Android
 
-Download **Gundam-Assemble-Hangar-v1.3.0-Android.apk** on your tablet and open it. If Android asks, allow installation from the browser or file manager you used. The APK supports Android 7.0 or later on ARM64 and x86-64 devices and opens in landscape.
+Download **Gundam-Assemble-Hangar-v1.3.1-Android.apk** on your tablet and open it. If Android asks, allow installation from the browser or file manager you used. The APK supports Android 7.0 or later on ARM64 and x86-64 devices and opens in landscape.
 
 Android has Mission Sortie, Battlefield, Match Console, Service Bay, and Tactics browsing. Saves belong to that installation. Keep the app installed to retain your match and custom scenarios when updating. Windows and Android maintain separate local matches.
 
-This is the first publicly packaged Android build. It has been checked on an Android 15 landscape tablet emulator. Physical-device feedback is welcome. Earlier development APKs use a different signing key, so installing this release over one may require removing the development app and its local data.
+Earlier development APKs use a different signing key, so installing this release over one may require removing the development app and its local data.
 
 ![Android Match Console on the landscape tablet](docs/screenshots/android-match-console.png)
 

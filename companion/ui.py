@@ -1,6 +1,7 @@
 import sqlite3
 import tkinter as tk
 from copy import deepcopy
+from functools import partial
 from tkinter import font, messagebox, ttk
 
 from .artwork import PhotoCache, decal_art, objective_art
@@ -464,10 +465,11 @@ class Companion:
     def select_unit(self, unit_id):
         if unit_id == self.selected_id:
             return
+        previous = self.selected_unit()
         self.selected_id = unit_id
         self.preview.draw()
-        for hangar in self.player_hangars:
-            hangar.draw()
+        for side in {previous.player, self.selected_unit().player}:
+            self.player_hangars[side].draw()
         self.track.draw()
 
     def open_unit(self, unit_id=None):
@@ -491,13 +493,9 @@ class Companion:
         dialog.show()
 
     def _complete_deployment(self, unit_id):
-        def refresh():
-            if unit_id == self.selected_id:
-                self.refresh_unit_display()
-            else:
-                self.select_unit(unit_id)
-
-        if self.edit(lambda draft: draft.deploy_unit(unit_id), self.root, refresh=refresh):
+        # A newly selected unit also changes the Timeline highlight.
+        select = None if unit_id == self.selected_id else partial(self.select_unit, unit_id)
+        if self.edit(lambda draft: draft.deploy_unit(unit_id), self.root, refresh=select):
             self.play_hangar_transition(unit_id, with_clip=True)
 
     def play_hangar_transition(self, unit_id, *, with_clip):
@@ -506,10 +504,7 @@ class Companion:
 
     def adjust_unit_counter(self, counter, delta):
         unit_id = self.selected_id
-        self.edit(
-            lambda draft: draft.adjust_unit_counter(unit_id, counter, delta), self.root,
-            refresh=self.refresh_unit_display,
-        )
+        self.edit(lambda draft: draft.adjust_unit_counter(unit_id, counter, delta), self.root)
 
     def deploy_remote_weapon(self, weapon, *, unit_id=None, parent=None):
         unit_id = self.selected_id if unit_id is None else unit_id
@@ -526,16 +521,11 @@ class Companion:
 
         self.edit(lambda draft: draft.adjust_remote_weapon_hp(unit_id, weapon, delta), self.root, refresh=refresh)
 
-    def refresh_unit_display(self):
-        self.preview.draw()
-        for hangar in self.player_hangars:
-            hangar.draw()
-
     def clear_unit_status(self, unit_id, status):
         unit = self.match.unit(unit_id)
         if self.match.winner is not None or status not in unit.statuses:
             return
-        if self.edit(lambda draft: draft.clear_unit_status(unit_id, status), self.root, refresh=self.refresh_unit_display):
+        if self.edit(lambda draft: draft.clear_unit_status(unit_id, status), self.root):
             self.announce(f"●  Saved · {shortened(unit.label, 24)} cleared {status}")
 
     def view_card(self):
@@ -594,7 +584,6 @@ class Companion:
             self.deployment.stop()
             self.selected_id = None
             self.active_workspace = MATCH_CONSOLE
-        if replace:
             self.render()
         elif refresh is None:
             self.refresh_console(previous)
