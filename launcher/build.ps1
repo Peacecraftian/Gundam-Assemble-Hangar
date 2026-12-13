@@ -28,7 +28,7 @@ try {
     # References are an explicit allowlist; no catalogs, matches, authoring files or full repository copy.
     $references = "dist/Hangar Terminal/References"
     New-Item -ItemType Directory -Force $references | Out-Null
-    foreach ($name in @("GA_Official Core Rulebook_en_1106.pdf", "Gundam_Assemble_Website_Play_Guide.pdf", "Gundam-Assemble-Demo-Scenario.pdf")) {
+    foreach ($name in @("GA_Official Core Rulebook_en_1211.pdf", "Gundam_Assemble_Website_Play_Guide.pdf", "Gundam-Assemble-Demo-Scenario.pdf")) {
         $source = Join-Path $repo "Rules/$name"
         if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination $references }
         else { Write-Warning "Missing reference: $name. Configure its path before deployment." }
