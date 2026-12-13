@@ -2,13 +2,13 @@
 import tkinter as tk
 from tkinter import font, ttk
 
-from .artwork import fitted_card, hazard_mark, status_art, token_art, upgrade_art
+from .artwork import fitted_card, hazard_mark, status_art, tint_token, token_art, upgrade_art
 from .attack_overlay import AttackOverlay
 from .board import CardPreview, Hangar, RemoteWeaponReadout, fit_text
+from .card_panel import TRACK, WELL, card_shadow, install_card_styles
 from .match import cycle_upgrade, toggle_condition
 from .remote_overlay import RemoteWeaponOverlay, contains
-from .theme import (AMBER, BORDER, CELL, ENERGY_YELLOW, INK, MUTED,
-                             RAIL, app_cursor, families)
+from .theme import AMBER, ENERGY_YELLOW, INK, MUTED, app_cursor, families
 
 UPGRADES = ('strength', 'speed', 'shields')
 CONDITIONS = ('Disarm', 'Slow', 'Fracture')
@@ -32,11 +32,17 @@ def draw_meter_pips(canvas, x, y, pitch, count, proportion, color, background, t
 
 
 
+def condition_key(status, active, size):
+    icon = status_art(status, True, size)
+    return icon if active else tint_token(icon, ("#211A16", "#B49E80"))
+
+
 class TouchCardPreview(CardPreview):
     def __init__(self, parent, app):
-        ttk.Frame.__init__(self, parent, style='Panel.TFrame', padding=(12, 6))
+        heading, mono = families(parent)
+        install_card_styles(app.root, mono)
+        ttk.Frame.__init__(self, parent, style='CardPlate.TFrame', padding=(12, 6))
         self.app = app
-        heading, mono = families(self)
         self.face = font.Font(root=self, family=heading, size=13, weight='bold')
         self.meta = font.Font(root=self, family=mono, size=-11)
         self.count_face = font.Font(root=self, family=mono, size=-16)
@@ -46,68 +52,65 @@ class TouchCardPreview(CardPreview):
         self.photo = None
         self.clicked_remote = False
         self.hint_text = ''
-        self.header = ttk.Frame(self, style='PanelFill.TFrame')
+        self.header = ttk.Frame(self, style='CardFill.TFrame')
         self.header.pack(fill='x', pady=(0, 5))
         self.header.columnconfigure(1, weight=1)
-        self.title = ttk.Label(self.header, style='Preview.TLabel', width=1)
+        self.title = ttk.Label(self.header, style='Card.Preview.TLabel', width=1)
         self.title.grid(row=0, column=0, sticky='ew', padx=(0, 6))
-        self.controls = ttk.Frame(self.header, style='PanelFill.TFrame')
+        self.controls = ttk.Frame(self.header, style='CardFill.TFrame')
         self.header_buttons = {}
         self.header_icons = {}
         self.photos = {}
-        style = ttk.Style(self)
-        style.configure('TouchStep.TButton', font=(mono, -21), padding=0)
+        step_style = "Step.Card.Compact.TButton"
+        compact_style = "Card.Compact.TButton"
         for index, key in enumerate(('hp', 'energy')):
-            group = ttk.Frame(self.controls, style='PanelFill.TFrame')
+            group = ttk.Frame(self.controls, style='CardFill.TFrame')
             group.pack(side='left', padx=(0 if index == 0 else 10, 0))
             for sign, delta in (('−', -1), ('+', 1)):
                 if delta == 1:
                     icon = app.photos.get(token_art, key, 27)
                     self.photos[key] = icon
-                    label = ttk.Label(group, image=icon, style='Panel.TLabel')
+                    label = ttk.Label(group, image=icon, style='CardFill.TLabel')
                     label.pack(side='left', padx=3)
                     self.header_icons[key] = label
-                box = ttk.Frame(group, width=30, height=30, style='PanelFill.TFrame')
+                box = ttk.Frame(group, width=30, height=30, style='CardFill.TFrame')
                 box.pack(side='left')
                 box.pack_propagate(False)
-                button = ttk.Button(box, text=sign, style='TouchStep.TButton',
+                button = ttk.Button(box, text=sign, style=step_style,
                                     command=lambda key=key, delta=delta: app.adjust_unit_counter(key, delta))
                 button.pack(fill='both', expand=True)
                 self.header_buttons[key, delta] = button
                 self.bind_hint(button, f'{"HP" if key == "hp" else "Energy"} {sign}1')
         self.hazard = app.photos.get(hazard_mark)
-        self.open_button = ttk.Button(self.header, text='Service Bay', style='Service.TButton',
+        self.open_button = ttk.Button(self.header, text='Service Bay', style='Header.Card.Service.TButton',
                                       image=self.hazard, compound='left', command=app.open_unit)
         self.open_button.grid(row=0, column=2, sticky='e', padx=(8, 0))
         self.header.bind('<Configure>', self.layout_header)
 
-        footer = ttk.Frame(self, style='Rail.TFrame', padding=(5, 3))
+        footer = ttk.Frame(self, style='CardTrack.TFrame', padding=(5, 3))
         footer.pack(side='bottom', fill='x', pady=(4, 0))
-        ttk.Button(footer, text='View Card', style='Compact.TButton', command=app.view_card).pack(side='right')
-        self.attack_button = ttk.Button(footer, text='Attack', style='Compact.TButton', command=app.open_attack)
-        self.meters = tk.Canvas(footer, background=RAIL, width=1, height=22, highlightthickness=0)
+        ttk.Button(footer, text='View Card', style=compact_style, command=app.view_card).pack(side='right')
+        self.attack_button = ttk.Button(footer, text='Attack', style=compact_style, command=app.open_attack)
+        self.meters = tk.Canvas(footer, background=TRACK, width=1, height=22, highlightthickness=0)
         self.meters.pack(side='left', fill='x', expand=True, padx=(0, 5))
         self.meters.bind('<Configure>', self.draw_meters)
         squad_cards = {unit.card.number for unit in app.match.units}
-        self.remote_slot = ttk.Frame(self, style='PanelFill.TFrame')
-        self.remote_readouts = [RemoteWeaponReadout(self.remote_slot, app, weapon)
+        self.remote_slot = ttk.Frame(self, style='CardFill.TFrame')
+        self.remote_readouts = [RemoteWeaponReadout(self.remote_slot, app, weapon, card_panel=True)
                                 for weapon in app.remote_weapons.values() if weapon.parent in squad_cards]
         if self.remote_readouts:
             # Place the contextual controls in a permanent row so showing or
             # hiding a remote system cannot renegotiate the Timeline height.
-            button_height = max(button.winfo_reqheight() for row in self.remote_readouts
-                                for button in (row.deploy, row.damage, row.repair, row.status))
-            self.remote_slot.configure(height=button_height + 6)
             self.remote_slot.pack(side='bottom', fill='x', pady=(3, 0))
-        self.well = ttk.Frame(self, style='Recess.TFrame', padding=2)
+        self.well = ttk.Frame(self, style='CardWell.TFrame', padding=2)
         self.well.pack(fill='both', expand=True)
         self.well.columnconfigure(1, weight=1)
         self.well.rowconfigure(0, weight=1)
-        self.left = tk.Frame(self.well, background=CELL, width=62)
-        self.left.grid(row=0, column=0, sticky='ns')
+        self.left = tk.Frame(self.well, background=WELL, width=62)
+        self.left.grid(row=0, column=0, sticky='ns', padx=(4, 0))
         self.left.grid_propagate(False)
-        self.right = tk.Frame(self.well, background=CELL, width=62)
-        self.right.grid(row=0, column=2, sticky='ns')
+        self.right = tk.Frame(self.well, background=WELL, width=62)
+        self.right.grid(row=0, column=2, sticky='ns', padx=(0, 4))
         self.right.grid_propagate(False)
         self.upgrade_buttons, self.counts, self.status_buttons = {}, {}, {}
         for rail in (self.left, self.right):
@@ -115,12 +118,12 @@ class TouchCardPreview(CardPreview):
             for row in range(3):
                 rail.rowconfigure(row, weight=1, uniform='icons')
         for row, key in enumerate(UPGRADES):
-            group = tk.Frame(self.left, background=CELL)
+            group = tk.Frame(self.left, background=WELL)
             group.grid(row=row, column=0)
             button = self.icon_button(group, lambda key=key: self.acquire(key))
             button.pack()
             self.upgrade_buttons[key] = button
-            count = tk.Label(group, text='0', font=self.count_face, foreground=INK, background='#414F52',
+            count = tk.Label(group, text='0', font=self.count_face, foreground=INK, background='#403C37',
                              width=3, borderwidth=1, relief='solid', pady=0)
             count.pack(pady=(1, 0))
             self.counts[key] = count
@@ -130,7 +133,7 @@ class TouchCardPreview(CardPreview):
             button.grid(row=row, column=0)
             self.status_buttons[status] = button
             self.bind_hint(button, f'{status} · tap to toggle')
-        self.canvas = tk.Canvas(self.well, background=CELL, highlightthickness=0, width=1, height=1)
+        self.canvas = tk.Canvas(self.well, background=WELL, highlightthickness=0, width=1, height=1)
         self.canvas.grid(row=0, column=1, sticky='nsew')
         self.remote = RemoteWeaponOverlay(self.canvas, app)
         self.attack = AttackOverlay()
@@ -147,14 +150,17 @@ class TouchCardPreview(CardPreview):
         # Reserve usable icon targets on a 768px desktop, with a compact
         # fallback for the legacy minimum window size.
         minimum = 160 if self.app.root.winfo_height() >= 680 else 0
-        if self.well.grid_rowconfigure(0, 'minsize') != minimum:
+        detail_height = 250 if minimum else 170
+        if self.app.view.grid_rowconfigure(3, 'minsize') != detail_height:
             self.well.rowconfigure(0, minsize=minimum)
-            self.app.view.rowconfigure(3, minsize=250 if minimum else 115)
+            # At minimum height keep the card visible even with the RWS row.
+            self.app.view.rowconfigure(2, minsize=215 if minimum else 178)
+            self.app.view.rowconfigure(3, minsize=detail_height)
 
     def icon_button(self, parent, command):
-        return tk.Button(parent, command=command, background=CELL, activebackground=CELL,
+        return tk.Button(parent, command=command, background=WELL, activebackground=WELL,
                          foreground=INK, borderwidth=0, relief='flat', padx=2, pady=2,
-                         highlightthickness=1, highlightbackground=CELL, highlightcolor=AMBER,
+                         highlightthickness=1, highlightbackground=WELL, highlightcolor=AMBER,
                          cursor=app_cursor(self, 'hand2'), takefocus=True)
 
     def bind_hint(self, widget, text):
@@ -202,13 +208,17 @@ class TouchCardPreview(CardPreview):
         height = self.canvas.winfo_height()
         compact = height < 200
         self.count_face.configure(size=-10 if compact else -16)
-        count_height = 14 if compact else 22
+        inline = height < 128
+        count_height = 0 if inline else 14 if compact else 22
         size = min(48, max(42 if self.app.root.winfo_height() >= 680 else 10,
                            (height - 6) // 3 - count_height - 7))
-        rail_width = size + 16
+        # Leave four pixels of the curved recess exposed at each outer edge.
+        rail_width = size + (30 if inline else 12)
         self.left.configure(width=rail_width)
         self.right.configure(width=rail_width)
         for key, button in self.upgrade_buttons.items():
+            button.pack_configure(side='left' if inline else 'top')
+            self.counts[key].pack_configure(side='left' if inline else 'top')
             art_key = 'shield_active' if key == 'shields' else key
             photo = self.app.photos.get(upgrade_art, art_key, size)
             self.photos[key] = photo
@@ -217,7 +227,7 @@ class TouchCardPreview(CardPreview):
             self.counts[key].configure(text=str(value))
         for status, button in self.status_buttons.items():
             active = status in unit.statuses
-            photo = self.app.photos.get(status_art, status, active, size)
+            photo = self.app.photos.get(condition_key, status, active, size)
             self.photos[status] = photo
             button.configure(image=photo, state='normal' if live and (unit.deployed or active) else 'disabled', relief='sunken' if active else 'flat')
         profiles = self.app.attack_profiles(unit)
@@ -225,6 +235,12 @@ class TouchCardPreview(CardPreview):
             self.attack_button.pack(side='right', padx=(0, 4), before=self.meters)
         elif not profiles:
             self.attack_button.pack_forget()
+        if self.remote_readouts:
+            # The responsive font can change the key height after initial layout.
+            key_height = max(control.winfo_reqheight() for row in self.remote_readouts
+                             for control in (row.deploy, row.damage, row.repair, row.status))
+            if self.remote_slot.winfo_reqheight() != key_height + 6:
+                self.remote_slot.configure(height=key_height + 6)
         for readout in self.remote_readouts:
             if readout.weapon.parent == unit.card.number:
                 readout.update_state(unit, live)
@@ -241,6 +257,8 @@ class TouchCardPreview(CardPreview):
             self.photo = self.app.photos.get(fitted_card, unit.card.image, (width - 12, height - 16))
             if self.photo is not None:
                 left, top = (width - self.photo.width()) // 2, (height - self.photo.height()) // 2
+                self.shadow = self.app.photos.get(card_shadow, self.photo.width(), self.photo.height())
+                self.canvas.create_image(left - 6, top - 6, image=self.shadow, anchor='nw')
                 self.canvas.create_image(left, top, image=self.photo, anchor='nw')
                 self.card_box = left, top, left + self.photo.width(), top + self.photo.height()
             else:
@@ -271,13 +289,13 @@ class TouchCardPreview(CardPreview):
             canvas.create_image(x + 10, height / 2, image=footer_icon)
             bar_width = slots * pitch
             draw_meter_pips(canvas, x + 23, height / 2, pitch, slots,
-                            min(1, value / maximum), color, BORDER, ('vitals', key))
+                            min(1, value / maximum), color, '#625348', ('vitals', key))
             canvas.create_text(x + 23 + bar_width + 4, height / 2, text=texts[index],
                                anchor='w', fill=INK, font=self.meta)
             x += 23 + bar_width + number_widths[index] + 8
         if state_width:
             canvas.create_text(width - state_width + 5, height / 2, text='DEPLOYED' if unit.deployed else 'RESERVE',
-                               fill=MUTED, font=self.meta, anchor='w')
+                               fill='#D3C1AD', font=self.meta, anchor='w')
 
     def hover(self, event):
         hint = self.remote.hover(event)

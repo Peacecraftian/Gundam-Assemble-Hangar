@@ -4,9 +4,10 @@ from copy import deepcopy
 from functools import partial
 from tkinter import font, messagebox, ttk
 
-from .artwork import PhotoCache, decal_art, objective_art
+from .artwork import PhotoCache, decal_art, objective_art, round_arrow_art
 from .attacks import load_attacks
 from .board import Timeline, fit_text
+from .card_panel import PLATE, install_card_styles
 from .touch_cards import TouchCardPreview as CardPreview, TouchHangar as Hangar
 from .battlefield import BattlefieldScreen
 from .catalog import ROUNDS, load_remote_weapons, load_tactics
@@ -24,8 +25,8 @@ from .storage import SaveConflict
 from .tactics import TacticsScreen
 from .theme import (
     FooterButton,
-    BATTLEFIELD, CELL, DANGER, HANGARS, MATCH_CONSOLE, MISSION_SORTIE, MUTED, PRODUCT, READY, TACTICS, app_cursor, draw_phase_led,
-    leave_fullscreen, nameplate, panel_heading, setup_theme,
+    BATTLEFIELD, CELL, DANGER, DISABLED, INK, HANGARS, MATCH_CONSOLE, MISSION_SORTIE, MUTED, PRODUCT, READY, TACTICS, app_cursor, draw_phase_led,
+    families, leave_fullscreen, nameplate, panel_heading, setup_theme,
 )
 from .workspace import Workspace
 
@@ -123,7 +124,7 @@ class Companion:
 
         if all(unit.id != self.selected_id for unit in self.match.units):
             self.selected_id = self.match.units[0].id
-        self.view.rowconfigure(2, weight=3, minsize=167)
+        self.view.rowconfigure(2, weight=4, minsize=215)
         self.view.rowconfigure(3, weight=10, minsize=115)
         self.scoreboard()
         self.timeline()
@@ -204,6 +205,7 @@ class Companion:
         board = self.workspace.layer(self.view)
         board.grid(row=1, column=0, sticky='ew', pady=(0, MATCH_SECTION_GAP))
         board.columnconfigure((0, 2), weight=1, uniform='scores')
+        board.columnconfigure(1, minsize=260)
         self.score_panels = [PlayerScorePanel(board, self, side) for side in (0, 1)]
         for side, panel in enumerate(self.score_panels):
             panel.grid(row=0, column=side * 2, sticky='nsew')
@@ -281,24 +283,34 @@ class Companion:
     def cursor_controls(self, parent):
         match = self.match
         controls = ttk.Frame(parent, style="PanelFill.TFrame")
-        controls.pack(expand=True, pady=4)
-        self.phase_lights(controls).pack(side="left")
-        selector = ttk.Frame(controls, style="Well.TFrame")
-        selector.pack(side="left", padx=(7, 0))
-        self.previous_round = self.round_arrow(selector, "‹", -1)
-        self.previous_round.pack(side="left")
-        self.round_label = ttk.Label(selector, text=f"Round {match.round:02d}", style="Cursor.TLabel")
-        self.round_label.pack(side="left")
-        self.next_round = self.round_arrow(selector, "›", 1)
-        self.next_round.pack(side="left")
-        ttk.Button(controls, text="Jump", style="Compact.TButton", command=self.jump_cursor).pack(
-            side="left", padx=(6, 0),
+        controls.pack(expand=True, pady=1)
+        phase_row = ttk.Frame(controls, style="PanelFill.TFrame")
+        phase_row.pack(fill="x", pady=(0, 1))
+        self.phase_lights(phase_row).pack(side="left")
+        ttk.Button(phase_row, text="Jump", style="Compact.TButton", command=self.jump_cursor).pack(
+            side="right", padx=(6, 0),
         )
+        selector = ttk.Frame(controls, style="Well.TFrame", width=220, height=44)
+        selector.pack(fill="x")
+        selector.grid_propagate(False)
+        selector.columnconfigure(1, weight=1)
+        selector.rowconfigure(0, weight=1, minsize=44)
+        self.previous_round = self.round_arrow(selector, "‹", -1)
+        self.previous_round.grid(row=0, column=0, sticky="nsew")
+        self.round_label = ttk.Label(selector, text=f"Round {match.round:02d}", style="Round.Cursor.TLabel")
+        self.round_label.grid(row=0, column=1, sticky="nsew")
+        self.next_round = self.round_arrow(selector, "›", 1)
+        self.next_round.grid(row=0, column=2, sticky="nsew")
+        selector.columnconfigure((0, 2), minsize=44)
 
     def round_arrow(self, parent, text, direction):
         target = self.match.adjacent_cursor(direction)
-        button = ttk.Button(parent, text=text, width=1, style="Arrow.TButton",
+        normal = self.photos.get(round_arrow_art, direction, INK)
+        disabled = self.photos.get(round_arrow_art, direction, DISABLED)
+        button = ttk.Button(parent, text=text, width=1, style="Round.Arrow.TButton",
+                            image=(normal, "disabled", disabled), compound="none",
                             command=lambda: self.step_cursor(direction))
+        button.arrow_photos = normal, disabled
         if target is None:
             button.state(["disabled"])
         return button
@@ -336,17 +348,24 @@ class Companion:
         dialog.show()
 
     def timeline(self):
-        panel = ttk.Frame(self.view, style="Panel.TFrame", padding=(12, 7))
+        _, mono = families(self.root)
+        install_card_styles(self.root, mono)
+        style = ttk.Style(self.root)
+        style.configure("Timeline.Rail.TLabel", background=PLATE, foreground="#FFEDD1")
+        style.configure("Timeline.RailMeta.TLabel", background=PLATE, foreground="#EAD7BE")
+        style.configure("Timeline.Card.Compact.TButton", background=PLATE)
+        panel = ttk.Frame(self.view, style="TimelinePlate.TFrame", padding=(12, 7))
         panel.grid(row=2, column=0, sticky="nsew", pady=(0, MATCH_SECTION_GAP))
-        header = panel_heading(panel, "04", "Timeline")
-        header.pack(fill="x", pady=(0, 6))
+        header = ttk.Frame(panel, style="CardFill.TFrame", padding=(4, 3))
+        header.pack(fill="x")
+        ttk.Label(header, text="Timeline", style="Timeline.Rail.TLabel").pack(side="left")
         self.other_phases_button = ttk.Button(
-            header, style="Compact.TButton",
+            header, style="Timeline.Card.Compact.TButton",
             command=lambda: self.show_other_phases(
                 [unit for unit in self.match.units if unit.phase != self.match.phase]),
         )
         self.other_phases_button.pack(side="right")
-        self.timeline_hint = ttk.Label(header, style="RailMeta.TLabel")
+        self.timeline_hint = ttk.Label(header, style="Timeline.RailMeta.TLabel")
         self.timeline_hint.pack(side="left", padx=9)
         self.refresh_timeline_header()
         self.track = Timeline(panel, self)

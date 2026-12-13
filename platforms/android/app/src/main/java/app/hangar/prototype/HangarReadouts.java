@@ -47,7 +47,7 @@ final class HangarReadouts {
             if(i<3){
                 TextView count=ConsoleSkin.title(host,"0",11);counts[i]=count;
                 count.setTypeface(Typeface.MONOSPACE);count.setIncludeFontPadding(false);
-                count.setBackground(ConsoleSkin.plate(host,0xff435052,0xff374345,ConsoleSkin.EDGE));
+                count.setBackground(ConsoleSkin.plate(host,0xff403c37,0xff272523,0xff685f54));
                 button.addView(count,host.dp(31),host.dp(15));
             }
             button.setOnClickListener(v->host.save(Character.isUpperCase(key.charAt(0))?"condition":"upgrade",host.selectedId(),key));
@@ -136,6 +136,7 @@ final class HangarReadouts {
         Tile(PyObject u) {
             int id=integer(u,"id"); name=u.get("label").toString();
             frame.setOrientation(VERTICAL);
+            frame.setClipToOutline(true);
             frame.setPadding(host.dp(3),host.dp(2),host.dp(3),host.dp(2));
             frame.setOnClickListener(v->host.inspectUnit(id));
             String image=u.get("card").get("image").toString();
@@ -236,8 +237,8 @@ final class HangarReadouts {
             LinearLayout b=tokens[i];if(!condition)counts[i].setText(value);
             if(android.os.Build.VERSION.SDK_INT>=26)b.setTooltipText(title);
             b.setContentDescription(condition ? title+(on?" active":" clear") : title+" upgrades "+value);
-            icons[i].setImageAlpha(condition&&!on?75:255);
-            b.setBackground(ConsoleSkin.plate(host,on?0xff453c30:ConsoleSkin.WELL,ConsoleSkin.WELL,on?ConsoleSkin.AMBER:ConsoleSkin.WELL));
+            icons[i].setImageAlpha(condition&&!on?135:255);
+            b.setBackground(CardPanel.token(host,on));
             b.setEnabled(host.active() && (!condition || on || selected.get("deployed").toBoolean()));
         }
         for(PyObject u:host.match().get("units").asList()) tiles.get(integer(u,"id")).refresh(u);

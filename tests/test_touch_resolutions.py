@@ -85,6 +85,13 @@ class TouchResolutionTests(unittest.TestCase):
                 settle()
                 check_selection_layout()
                 self.assertEqual(app.preview.well.grid_rowconfigure(0, 'minsize'), 0)
+                self.assertIsNotNone(preview.card_box)
+                self.assertTrue(app.track.cells)
+                for button in (*preview.upgrade_buttons.values(), *preview.status_buttons.values()):
+                    self.assertTrue(button.winfo_ismapped())
+                    self.assertGreaterEqual(button.winfo_rooty(), preview.well.winfo_rooty())
+                    self.assertLessEqual(button.winfo_rooty() + button.winfo_height(),
+                                         preview.well.winfo_rooty() + preview.well.winfo_height())
             finally:
                 app.close()
 

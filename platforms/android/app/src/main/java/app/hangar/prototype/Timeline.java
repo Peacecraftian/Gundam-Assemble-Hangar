@@ -1,9 +1,11 @@
 package app.hangar.prototype;
 
 import android.content.Context;
-import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -37,7 +39,8 @@ final class Timeline extends LinearLayout {
     private final LinearLayout[][] cells = new LinearLayout[2][ROUNDS];
     private final HashMap<Integer,Integer> owners = new HashMap<>();
     private final Button scheduleLink, otherPhases;
-    private final TextView[] rounds = new TextView[ROUNDS];
+    private final LinearLayout ruler;
+    private final Paint scalePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int lastId=-1;
     private long lastTap;
     private final Actions actions;
@@ -48,28 +51,45 @@ final class Timeline extends LinearLayout {
         this.font = font;
         this.actions = actions;
         setOrientation(VERTICAL);
-        setPadding(dp(3),dp(3),dp(3),dp(3));
+        setBackground(CardPanel.smoothSurround(context));
+        setPadding(dp(3),dp(3),dp(3),dp(4));
         LinearLayout header = row();
         scheduleLink = headerLink(header, "Timeline", actions::schedule);
         otherPhases = headerLink(header, "Other phases", actions::otherPhases);
 
-        LinearLayout roundLabels = row();
-        heading(roundLabels, "Round", ConsoleSkin.INK);
-        for (int n = 1; n <= ROUNDS; n++) {
-            TextView number = text();
-            number.setText(String.valueOf(n));
-            rounds[n-1]=number;
-            roundLabels.addView(number, slot(22));
+        ruler = row();
+        ruler.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xffbda98d, 0xffefdfc4}));
+        for (int n = 0; n <= ROUNDS; n++) {
+            TextView label = text();
+            label.setText(n == 0 ? "ROUND" : String.format(Locale.ROOT, "%02d", n));
+            label.setTextColor(0xff241e17);
+            label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setIncludeFontPadding(false);
+            label.setTextSize(n == 0 ? 11 : 13);
+            label.setPadding(0, 0, 0, n == 0 ? 0 : dp(7));
+            ruler.addView(label, n == 0 ? new LayoutParams(dp(68), dp(22)) : slot(22));
         }
         for (int side = 0; side < cells.length; side++) {
             final int owner = side;
             LinearLayout lane = row();
             LinearLayout player = new LinearLayout(context);
             player.setOrientation(VERTICAL);
-            lane.addView(player, dp(68), LayoutParams.WRAP_CONTENT);
-            heading(player, players.get(side).toString(), ACCENTS[side]);
+            lane.addView(player, dp(68), LayoutParams.MATCH_PARENT);
+            TextView tag = ConsoleSkin.title(context, "PLAYER " + (side + 1), 9);
+            tag.setTypeface(Typeface.MONOSPACE);
+            tag.setTextColor(CardPanel.PLAYER_TAG);
+            TextView name = ConsoleSkin.title(context, players.get(side).toString(), 11);
+            name.setTextColor(CardPanel.PLAYER_INK[side]);
+            name.setSingleLine(false);
+            name.setMaxLines(2);
+            name.setIncludeFontPadding(false);
+            player.addView(tag);
+            player.addView(name);
             player.setGravity(Gravity.CENTER);
-            player.setBackgroundColor(ConsoleSkin.HOUSING[side]);
+            player.setBackground(CardPanel.playerPlate(context, side));
+            // Leave the corner rivets clear even when a name wraps onto the bottom line.
+            player.setPadding(dp(8),0,dp(8),0);
             for (int round = 1; round <= ROUNDS; round++) {
                 final int destination = round;
                 ScrollView cell = new ScrollView(context){
@@ -83,7 +103,7 @@ final class Timeline extends LinearLayout {
                 };
                 cell.setWillNotDraw(false);
                 cell.setFillViewport(true);
-                paintCell(cell,destination,false);
+                paintCell(cell,false);
                 lane.addView(cell, slot(52));
                 TokenStack stack = new TokenStack(context);
                 stack.setOrientation(VERTICAL);
@@ -92,7 +112,7 @@ final class Timeline extends LinearLayout {
                 cell.setOnDragListener((v, event) -> {
                     if (!Integer.valueOf(owner).equals(owners.get(event.getLocalState()))) return false;
                     switch (event.getAction()) {
-                        case DragEvent.ACTION_DRAG_ENTERED: paintCell(cell,destination,true); break;
+                        case DragEvent.ACTION_DRAG_ENTERED: paintCell(cell,true); break;
                         case DragEvent.ACTION_DRAG_LOCATION:
                             float pointer=event.getY();
                             if(pointer<dp(12))cell.scrollBy(0,-dp(5));
@@ -102,7 +122,7 @@ final class Timeline extends LinearLayout {
                         case DragEvent.ACTION_DRAG_ENDED:
                             for(int k=0;k<stack.getChildCount();k++)stack.getChildAt(k).setAlpha(1);
                         case DragEvent.ACTION_DRAG_EXITED:
-                            stack.clearMarker();paintCell(cell,destination,false);break;
+                            stack.clearMarker();paintCell(cell,false);break;
                         case DragEvent.ACTION_DROP:
                             int id=(Integer)event.getLocalState();
                             float y=event.getY()+cell.getScrollY();
@@ -143,8 +163,7 @@ final class Timeline extends LinearLayout {
 
     void showUnits(List<PyObject> units,int currentPhase,int currentRound) {
         this.currentRound=currentRound;
-        for(LinearLayout[] lane:cells) for(int i=0;i<ROUNDS;i++) paintCell((ScrollView)lane[i].getParent(),i+1,false);
-        for (int i=0;i<ROUNDS;i++) rounds[i].setBackgroundColor(i+1==currentRound ? TARGET : Color.TRANSPARENT);
+        invalidate();
         for (LinearLayout[] lane : cells) for (LinearLayout cell : lane) cell.removeAllViews();
         owners.clear();
         java.util.ArrayList<PyObject> ordered = new java.util.ArrayList<>(units);
@@ -181,6 +200,7 @@ final class Timeline extends LinearLayout {
             token.setContentDescription(label+", phase "+phase+", round "+round);
             LinearLayout strip=new LinearLayout(getContext());
             strip.setGravity(Gravity.CENTER_VERTICAL);strip.setPadding(dp(1),dp(1),dp(2),dp(1));
+            strip.setClipToOutline(true);
             strip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             token.addView(strip,new FrameLayout.LayoutParams(-1,dp(dense?24:30),Gravity.CENTER));
             ImageView face=new ImageView(getContext());
@@ -255,10 +275,40 @@ final class Timeline extends LinearLayout {
         scheduleLink.setContentDescription(editable?action:"Timeline");
         if(android.os.Build.VERSION.SDK_INT>=26)scheduleLink.setTooltipText(editable?action:null);
     }
-    private void paintCell(ScrollView view,int round,boolean target) {
-        boolean current=round==currentRound;
-        int fill=target?TARGET:current?0xff392f25:round%2==0?CELL:ConsoleSkin.WELL;
-        view.setBackground(ConsoleSkin.plate(getContext(),fill,fill,target||current?ConsoleSkin.AMBER:0xff4d5656));
+    private void paintCell(ScrollView view,boolean target) {
+        GradientDrawable well = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                target ? new int[]{TARGET, TARGET} : new int[]{0xff181818, 0xff232324});
+        well.setStroke(dp(1), target ? ConsoleSkin.AMBER : 0xff474440);
+        view.setBackground(well);
+    }
+
+    @Override protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        // Read the weighted label bounds so rounding tracks the actual scroll slots.
+        int y = ruler.getBottom();
+        scalePaint.setStyle(Paint.Style.FILL);
+        for (int n = 1; n <= ROUNDS; n++) {
+            View label = ruler.getChildAt(n);
+            int x = ruler.getLeft() + label.getLeft() - dp(1);
+            int width = label.getWidth() + 2 * dp(1);
+            for (int i = 0; i < 10; i++) {
+                int mark = x + width * i / 10;
+                int top = y - dp(i == 0 ? 13 : i == 5 ? 7 : 5);
+                scalePaint.setColor(0xffffedd1);
+                canvas.drawRect(mark + 1, top, mark + 2, y - 1, scalePaint);
+                scalePaint.setColor(0xff47392b);
+                canvas.drawRect(mark, top, mark + 1, y - 1, scalePaint);
+            }
+            if (n == currentRound) {
+                scalePaint.setStyle(Paint.Style.STROKE);
+                scalePaint.setStrokeWidth(dp(2));
+                scalePaint.setColor(0xffffac39);
+                // Keep the sides in the slot margins, clear of the token borders.
+                canvas.drawRoundRect(x, y - dp(2), x + width,
+                        getHeight() - getPaddingBottom() - dp(1), dp(3), dp(3), scalePaint);
+                scalePaint.setStyle(Paint.Style.FILL);
+            }
+        }
     }
     private final class TokenTouch implements OnTouchListener {
         private final int id;
@@ -304,11 +354,5 @@ final class Timeline extends LinearLayout {
         t.setGravity(Gravity.CENTER);
         t.setTextSize(14);
         return t;
-    }
-    private void heading(LinearLayout row, String label, int color) {
-        TextView t = text();
-        t.setText(label);
-        t.setTextColor(color);
-        row.addView(t, dp(68), LayoutParams.WRAP_CONTENT);
     }
 }

@@ -4,7 +4,7 @@ from functools import cache
 from math import cos, radians, sin
 from tkinter import font, ttk
 
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageColor, ImageDraw, ImageTk
 
 from .artwork import APP_CURSORS, logo_art, navigation_icon, speaker_art
 from .catalog import ASSETS
@@ -95,13 +95,13 @@ def widen_face(image, width, left, right):
     return result
 
 
-def surface_face(root, fill, edge, *, tile, radius, depth, lip, highlight=None, backdrop=None, bevel=None,
-                 accent=None, inset=None, stroke_width=1):
-    key = fill, edge, tile, radius, depth, lip, highlight, backdrop, bevel, accent, inset, stroke_width
+def surface_face(root, fill, edge, *, tile, radius, depth, lip, highlight=None, bevel=None,
+                 accent=None, inset=None, stroke_width=1, lit=False, bloom=.24):
+    key = fill, edge, tile, radius, depth, lip, highlight, bevel, accent, inset, stroke_width, lit, bloom
     if key in root.surface_images:
         return root.surface_images[key]
 
-    size, scale = 18, 4
+    size, scale = (max(24, 2 * (radius + 2) + 4) if lit or radius > 6 else 18), 4
     image = Image.new("RGBA", (size * scale, (size + depth) * scale))
     draw = ImageDraw.Draw(image)
 
@@ -117,6 +117,30 @@ def surface_face(root, fill, edge, *, tile, radius, depth, lip, highlight=None, 
         if bevel is not None and lip > 2:
             face(lip - 2, bevel)
     face(0, fill, edge)
+    if lit:
+        # Preserve the lens alpha until Tk draws it over the control's background.
+        # The existing nine-slice geometry keeps layout and hit targets unchanged.
+        rgb = ImageColor.getrgb(fill)
+        pixels = []
+        extent = size * scale
+        bright = bloom if lip else bloom / 3
+        center = tuple(c + (255 - c) * bright for c in rgb)
+        for py in range(image.height):
+            ny = abs(2 * py / (extent - 1) - 1)
+            for px in range(image.width):
+                nx = abs(2 * px / (extent - 1) - 1)
+                rim = min(1, (nx ** 4 + ny ** 4) ** .25) ** 2
+                color = tuple(round(c + (base * .52 - c) * rim)
+                              for c, base in zip(center, rgb))
+                pixels.append((*color, 230))
+        lens = Image.new("RGBA", image.size)
+        lens.putdata(pixels)
+        mask = Image.new("L", image.size)
+        ImageDraw.Draw(mask).rounded_rectangle(
+            (2 * scale, 2 * scale, (size - 2) * scale - 1, (size - 1) * scale - 1),
+            radius=max(1, radius - 1) * scale, fill=255)
+        image.paste(lens, (0, 0), mask)
+        draw = ImageDraw.Draw(image)
     if highlight:
         draw.line(((radius + 1) * scale, scale, (size - radius - 1) * scale - 1, scale),
                   fill=highlight, width=scale)
@@ -129,8 +153,6 @@ def surface_face(root, fill, edge, *, tile, radius, depth, lip, highlight=None, 
         draw.line((3 * scale, (size - 2) * scale, (size - 3) * scale - 1, (size - 2) * scale),
                   fill=accent, width=2 * scale)
     image = image.resize((size, size + depth), Image.Resampling.LANCZOS)
-    if backdrop is not None:
-        image = Image.alpha_composite(Image.new("RGBA", image.size, backdrop), image)
     width, height = tile
     corner = radius + 2
     image = widen_face(image, width, corner, corner).transpose(Image.Transpose.TRANSPOSE)
@@ -141,15 +163,16 @@ def surface_face(root, fill, edge, *, tile, radius, depth, lip, highlight=None, 
 
 
 def surface_element(root, style, name, fill, edge, *, tile=(128, 32), radius=4, depth=3,
-                    highlight=None, backdrop=None, bevel=None, accent=None, inset=None, states=(), stroke_width=1):
+                    highlight=None, bevel=None, accent=None, inset=None, states=(), stroke_width=1, lit=False, bloom=.24):
     photo = surface_face(root, fill, edge, tile=tile, radius=radius, depth=depth, lip=depth,
-                         highlight=highlight, backdrop=backdrop, bevel=bevel, accent=accent, inset=inset,
-                         stroke_width=stroke_width)
+                         highlight=highlight, bevel=bevel, accent=accent, inset=inset,
+                         stroke_width=stroke_width, lit=lit, bloom=bloom)
     variants = []
     for flags, color, line, lip in states:
         variant = surface_face(root, color, line, tile=tile, radius=radius, depth=depth, lip=lip,
-                               highlight=highlight if lip else None, backdrop=backdrop, bevel=bevel,
-                               accent=accent, inset=inset, stroke_width=stroke_width)
+                               highlight=highlight if lip else None, bevel=bevel,
+                               accent=accent, inset=inset, stroke_width=stroke_width,
+                               lit=lit and "disabled" not in flags, bloom=bloom)
         variants.append((*flags, variant))
     corner = radius + 2
     # Ttk tiles image slices rather than scaling them. Wide centers avoid hundreds
@@ -159,11 +182,12 @@ def surface_element(root, style, name, fill, edge, *, tile=(128, 32), radius=4, 
                          padding=(2, 1, 2, 1 + depth), width=18, height=18 + depth, sticky="nswe")
 
 
-def frame_surface(root, style, name, fill, edge=PANEL_EDGE, *, tile=(192, 128), **finish):
+def frame_surface(root, style, name, fill, edge=PANEL_EDGE, *, tile=(192, 128), backdrop=PANEL, **finish):
     element = f"{name}.bezel"
     surface_element(root, style, element, fill, edge, tile=tile, **finish)
     style.layout(f"{name}.TFrame", [(element, {"sticky": "nswe"})])
-    style.configure(f"{name}.TFrame", background=fill)
+    # The style background is visible outside the curved image, not its fill.
+    style.configure(f"{name}.TFrame", background=backdrop)
 
 
 def button_surface_layout(style, kind, element):
@@ -183,7 +207,7 @@ def navigation_styles(root, style, heading):
          "#473222", AMBER, "#322519"),
     ):
         element = f"{kind}.face"
-        surface_element(root, style, element, fill, edge, radius=2, depth=0, backdrop=PANEL, accent=accent,
+        surface_element(root, style, element, fill, edge, radius=2, depth=0, accent=accent,
                         inset=inset, states=(
             (("disabled",), PANEL, PANEL, 0),
             (("pressed", "focus"), pressed, FOCUS, 0),
@@ -286,12 +310,13 @@ def setup_theme(root):
     style = ttk.Style(root)
     style.theme_use("clam")
     root.surface_images = {}
+    root.wallpaper_slots = []
     root.navigation_icons = {}
     style.configure(".", font=("Segoe UI", 10), background=BACKGROUND, foreground=INK, bordercolor=BORDER)
     style.configure("Heading.TLabel", font=(heading, 29, "bold"))
     style.configure("Section.TLabel", font=(heading, 12, "bold"))
     style.configure("Muted.TLabel", foreground=MUTED, font=("Segoe UI", 9))
-    frame_surface(root, style, "Panel", PANEL, highlight="#394443")
+    frame_surface(root, style, "Panel", PANEL, backdrop=BACKGROUND, highlight="#394443")
     style.configure("PanelFill.TFrame", background=PANEL)
     style.configure("Panel.TLabel", background=PANEL)
     style.configure("Panel.TCheckbutton", background=PANEL)
@@ -301,7 +326,7 @@ def setup_theme(root):
     if chakra:
         style.configure("Preview.TLabel", padding=(0, -4))
     style.configure("Readout.TLabel", background=CELL, foreground=INK, font=(mono, 14, "bold"), padding=(7, 1))
-    frame_surface(root, style, "Rail", RAIL, tile=(256, 36), radius=3, depth=2, highlight="#414C4D")
+    frame_surface(root, style, "Rail", RAIL, backdrop=BACKGROUND, tile=(256, 36), radius=3, depth=2, highlight="#414C4D")
     style.configure("RailFill.TFrame", background=RAIL)
     frame_surface(root, style, "Housing", RAIL, tile=(256, 36), radius=3, depth=1, highlight="#414C4D")
     style.configure("Rail.TLabel", background=RAIL, foreground=INK, font=(heading, 11, "bold"))
@@ -332,10 +357,10 @@ def setup_theme(root):
     style.configure("Enamel.TLabel", background=ENAMEL, foreground=ENAMEL_INK, font=(heading, 13, "bold"))
 
     def key(kind, fill, ink=INK, hover=RAIL, edge=KEY_EDGE, highlight=RAISED, pressed=BORDER, backdrop=PANEL,
-            *, radius=3, stroke_width=1):
+            *, radius=3, stroke_width=1, lit=False):
         element = f"{kind}.face"
         surface_element(root, style, element, fill, edge, radius=radius, depth=2, highlight=highlight,
-                        backdrop=backdrop, stroke_width=stroke_width, states=(
+                        stroke_width=stroke_width, lit=lit, states=(
             (("disabled",), DISABLED_WELL, BORDER, 0),
             (("pressed", "focus"), pressed, FOCUS, 0),
             (("pressed",), pressed, edge, 0),
@@ -348,6 +373,8 @@ def setup_theme(root):
         style.map(kind, foreground=[("disabled", DISABLED)])
 
     key("TButton", KEY_FACE, hover="#475557")
+    # Keep Clam's default gray hover and disabled colors out of transparent corners.
+    style.map("TButton", background=[])
     style.configure("TButton", width=0, padding=(8, 4), font=(heading, 10, "bold"))
     style.configure("Compact.TButton", padding=(4, -2 if chakra else 2), font=(heading, 10, "bold"))
     style.configure("Scoring.Compact.TButton", padding=(0, -1) if chakra else (1, 2))
@@ -356,11 +383,12 @@ def setup_theme(root):
     key("Danger.TButton", DANGER_WELL, DANGER, "#60403C")
     if chakra:
         style.configure("Danger.TButton", padding=(8, 1))
-    key("Service.TButton", SERVICE_ORANGE, AMBER_INK, "#FFC17A", "#D58A46", "#FFD28D", "#E89142")
+    key("Service.TButton", SERVICE_ORANGE, AMBER_INK, "#FFC17A", "#D58A46", "#FFD28D", "#E89142", radius=7, lit=True)
     style.configure("Service.TButton", padding=(9, 0 if chakra else 4))
     for kind in FOOTER_BUTTON_STYLES:
-        style.configure(f"Footer.{kind}", width=13, padding=(7, 0 if chakra else 3),
+        style.configure(f"Footer.{kind}", background=RAIL, width=13, padding=(7, 0 if chakra else 3),
                         font=(heading, 10, "bold"))
+    style.configure("Rail.Compact.TButton", background=RAIL)
     key("Token.TButton", CELL, hover=RAIL)
     style.configure("Token.TButton", padding=(3, 3))
     navigation_styles(root, style, heading)
@@ -418,9 +446,15 @@ def setup_theme(root):
             ("Vertical.Scrollbar.thumb", {"sticky": "nswe"}),
         ]}),
     ])
-    style.configure("Vertical.TScrollbar", background=BORDER, troughcolor=CELL, arrowsize=10, gripcount=0,
+    style.configure("Vertical.TScrollbar", background=BORDER, troughcolor=CELL, arrowsize=24, gripcount=0,
                     bordercolor=CELL, lightcolor=BORDER, darkcolor=BORDER)
     style.map("Vertical.TScrollbar", background=[("active", KEY_EDGE)], lightcolor=[("active", KEY_EDGE)])
+    style.configure("Horizontal.TScrollbar", background=BORDER, troughcolor=CELL, arrowsize=24,
+                    bordercolor=CELL, lightcolor=BORDER, darkcolor=BORDER)
+    style.map("Horizontal.TScrollbar", background=[("active", KEY_EDGE)], lightcolor=[("active", KEY_EDGE)])
+    style.configure("Round.Arrow.TButton", padding=(8, 3), anchor="center", font=(heading, -24, "bold"))
+    style.configure("Round.Cursor.TLabel", font=(mono, -18, "bold"), padding=(8, 4), anchor="center")
+
     field_surfaces(root, style)
     for kind in ("TEntry", "TSpinbox", "TCombobox"):
         style.configure(kind, fieldbackground=CELL, foreground=INK, insertcolor=SERVICE_ORANGE, insertwidth=1,

@@ -206,7 +206,6 @@ public final class TabletActivity extends Activity {
                 if (active()) save("schedule",id,match().get("phase").toInt(),round,position);
             }
         });
-        ConsoleSkin.panel(timeline,ConsoleSkin.PANEL);
         page.addView(timeline,spaced(-1,-2));
         LinearLayout detail=new LinearLayout(this);
         boolean wide=getResources().getConfiguration().screenWidthDp>=1120;
@@ -214,6 +213,8 @@ public final class TabletActivity extends Activity {
         hangars=new HangarReadouts(this);
         detail.addView(hangars.team(0),new LinearLayout.LayoutParams(0,-1,1));
         LinearLayout display=column(detail,1.65f,ConsoleSkin.PANEL);
+        display.setBackground(CardPanel.surround(this));
+        display.setPadding(dp(5),dp(3),dp(5),dp(3));
         LinearLayout heading=actionRow(display);
         title=ConsoleSkin.title(this,"",15);
         title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
@@ -227,14 +228,14 @@ public final class TabletActivity extends Activity {
         LinearLayout vitals=new LinearLayout(this);vitals.setGravity(Gravity.CENTER);
         if(wide)heading.addView(vitals,new LinearLayout.LayoutParams(0,dp(48),1));
         service=ConsoleSkin.button(this);service.setText("Service Bay");service.setOnClickListener(v->menus.service());
-        ConsoleSkin.primary(service);service.setCompoundDrawables(ConsoleSkin.hazard(this),null,null,null);
+        CardPanel.key(service,true);service.setCompoundDrawables(ConsoleSkin.hazard(this),null,null,null);
         heading.addView(service,dp(116),dp(48));
         if(!wide)display.addView(vitals,-1,dp(48));
         counter(vitals,"HP",0);counter(vitals,"Energy",2);
         card=new WeaponCardView(this); card.setScaleType(ImageView.ScaleType.FIT_CENTER);
         card.setPadding(dp(3),dp(4),dp(3),dp(4));
         menus.cardTouches(card,menus::fullCard,null);
-        LinearLayout cardWell=new LinearLayout(this);ConsoleSkin.panel(cardWell,ConsoleSkin.WELL);
+        LinearLayout cardWell=new LinearLayout(this);cardWell.setBackground(CardPanel.well(this));
         int inset=dp(2);cardWell.setPadding(inset,inset,inset,inset);
         display.addView(cardWell,new LinearLayout.LayoutParams(-1,0,1));
         cardWell.addView(hangars.rail(0),dp(54),-1);
@@ -256,9 +257,10 @@ public final class TabletActivity extends Activity {
         }
         remote=button(actions,"RWS",menus::remoteShortcut);remote.setContentDescription("RWS");
         Button viewCard=button(actions,"View Card",menus::fullCard);
-        if(wide){
-            for(Button control:new Button[]{deploy,attack,remote,viewCard}){
-                control.setTextSize(12);control.setPadding(dp(4),0,dp(4),0);
+        for(Button control:new Button[]{deploy,attack,remote,viewCard}){
+            CardPanel.key(control,control==remote);
+            if(wide){
+                control.setTextSize(12);
                 int width=control==remote?84:control==viewCard?72:64;
                 control.setLayoutParams(new LinearLayout.LayoutParams(dp(width),dp(46)));
             }
@@ -342,15 +344,21 @@ public final class TabletActivity extends Activity {
         LinearLayout box=column(parent,1.35f,ConsoleSkin.HOUSING[side]);
         box.setOrientation(LinearLayout.HORIZONTAL);
         boolean blue=side==0;
-        TextView score=ConsoleSkin.title(this,"00",34);
-        totals[side]=score; score.setTypeface(ConsoleSkin.digits(this));score.setTextColor(ConsoleSkin.TEAM[side]);
-        score.setMinimumWidth(dp(56));score.setMinimumHeight(dp(50));
-        score.setBackground(ConsoleSkin.plate(this,ConsoleSkin.WELL,ConsoleSkin.PANEL,ConsoleSkin.TEAM[side]));
+        TextView score=new VictoryPoints(this);
+        totals[side]=score;
         score.setContentDescription("Victory points for "+playerName(side)); score.setFocusable(true);
         score.setOnClickListener(v->{if(active()) menus.score(side,false);else menus.history();});
         LinearLayout identity=new LinearLayout(this);identity.setOrientation(LinearLayout.VERTICAL);
         TextView tag=ConsoleSkin.title(this,"PLAYER "+(side+1),11);tag.setTypeface(Typeface.MONOSPACE);
-        TextView name=ConsoleSkin.title(this,playerName(side),18);name.setTextColor(ConsoleSkin.TEAM[side]);
+        TextView name=ConsoleSkin.title(this,playerName(side),16);
+        name.setSingleLine(false);
+        name.setMaxLines(2);
+        name.setIncludeFontPadding(false);
+        identity.setBackground(CardPanel.playerPlate(this,side));
+        identity.setPadding(dp(5),dp(5),dp(5),dp(5));
+        identity.setGravity(Gravity.CENTER);
+        tag.setTextColor(CardPanel.PLAYER_TAG);
+        name.setTextColor(CardPanel.PLAYER_INK[side]);
         identity.addView(tag);identity.addView(name);identity.setOnClickListener(v->chooseRoster(side));
         LinearLayout pad=new LinearLayout(this);pad.setOrientation(LinearLayout.VERTICAL);
         Command[][] rows={{Command.DASH,Command.DEFEAT,Command.UNIT_DEFEAT},{Command.ENERGIZE,Command.RESCUE,null}};
@@ -363,8 +371,9 @@ public final class TabletActivity extends Activity {
                 Button b=button(line,cmd==null?"Scenario Goal":cmd.label,()->{
                     if(cmd==null) menus.score(side,true);else chooseActor(cmd,side);
                 });
-                b.setTextSize(12);b.setMaxLines(2);
-                ConsoleSkin.finish(b,blue?0xff37564f:0xff57413b,ConsoleSkin.HOUSING[side],blue?0xff577c72:0xff846053,ConsoleSkin.INK);
+                CardPanel.key(b,false);
+                b.setAllCaps(true);b.setTextSize(12);b.setMaxLines(2);
+                b.setPadding(dp(7),0,dp(7),dp(3));
                 if(cmd==null) goals[side]=b;else { b.setTag(cmd==Command.UNIT_DEFEAT?1-side:side); unitActions.add(b); }
             }
         }
@@ -575,6 +584,7 @@ public final class TabletActivity extends Activity {
         for(int i=0;i<2;i++){
             int delta=i==0?-1:1;
             Button b=ConsoleSkin.button(this);vitalSteps[start+i]=b;
+            CardPanel.key(b,false);
             b.setText(delta<0?"−":"+");b.setTextSize(20);b.setContentDescription((delta<0?"Decrease ":"Increase ")+name);
             b.setOnClickListener(v->save("change",selected,field,delta));group.addView(b,dp(44),dp(48));
             if(i==0){

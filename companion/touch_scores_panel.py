@@ -3,26 +3,25 @@ import tkinter as tk
 from tkinter import font, ttk
 
 from .board import fit_text
+from .card_panel import PLAYER_INK, PLAYER_TAG, install_keycaps, player_plate
 from .touch_scores import TouchScoreDialog as ScoreDialog
 from .touch_actions import TouchTimelineAction as TimelineActionDialog
 from .match import GARRISON_DEFEAT, GARRISON_RESCUE, UNIT_DEFEAT
-from .theme import (BORDER, DISABLED, DISABLED_WELL, FOCUS, HANGARS, INK,
-                             KEY_EDGE, KEY_FACE, PANEL, SCORE_FAMILY, SIDES,
-                             app_cursor, button_surface_layout, families, panel_heading,
-                             score_typography, surface_element)
+from .theme import HANGARS, app_cursor, families
+from .vp_display import vp_display
 
 
 class ScoreReadout(ttk.Button):
     """Retain the normal configure(text=...) refresh contract, including large totals."""
     def __init__(self, parent, app, side):
-        self.face = font.Font(root=parent, family=SCORE_FAMILY, size=-52)
+        self.photos = app.photos
+        self.side = side
         style = ttk.Style(parent)
-        name = f'Touch.Score.Side{side}.TButton'
-        _, padding = score_typography(SCORE_FAMILY)
-        style.configure(name, font=self.face, padding=padding)
-        style.map(name, foreground=[('disabled', SIDES[side])])
+        name = f'VictoryPoints{side}.TButton'
+        style.layout(name, [('Button.label', {'sticky': 'nswe'})])
+        style.configure(name, anchor='center', background=HANGARS[side])
         self.fit_job = None
-        super().__init__(parent, text=f"{app.match.total(side):02d}", style=name,
+        super().__init__(parent, text=f"{app.match.total(side):02d}", style=name, compound='none',
                          cursor=app_cursor(parent, 'hand2'),
                          command=lambda: ScoreDialog(app, side, reason=ScoreDialog.ADJUST_VP))
         self.bind('<Configure>', self.fit)
@@ -45,37 +44,17 @@ class ScoreReadout(ttk.Button):
 
     def fit(self, _event=None):
         self.cancel_fit()
-        available = max(12, self.winfo_width() - 10)
-        for size in range(52, 11, -1):
-            self.face.configure(size=-size)
-            if self.face.measure(str(self.cget('text'))) <= available:
-                break
-
-
-def action_style(root, side):
-    style = ttk.Style(root)
-    name = f'TouchAction{side}.TButton'
-    element = name + '.face'
-    fill, hover, pressed, edge = (
-        ('#315653', '#3E6B66', '#253F3D', '#77B7AD') if side == 0 else
-        ('#63423E', '#7B514A', '#48312E', '#D29283')
-    )
-    if element not in style.element_names():
-        surface_element(root, style, element, fill, edge, radius=6, depth=1,
-                        highlight=None, backdrop=HANGARS[side], tile=(128, 48), states=(
-                            (('disabled',), DISABLED_WELL, BORDER, 0),
-                            (('pressed', 'focus'), pressed, FOCUS, 0),
-                            (('pressed',), pressed, edge, 0),
-                            (('active', 'focus'), hover, FOCUS, 1),
-                            (('focus',), fill, FOCUS, 1),
-                            (('active',), hover, SIDES[side], 1),
-                        ))
-        button_surface_layout(style, name, element)
-    _, mono = families(root)
-    style.configure(name, font=(mono, -13, 'bold'), foreground=INK,
-                    background=HANGARS[side], padding=2, anchor='center', justify='center', width=0)
-    style.map(name, foreground=[('disabled', DISABLED)])
-    return name
+        width, height = self.winfo_width(), self.winfo_height()
+        if min(width, height) < 30:
+            return
+        text = str(self.cget('text'))
+        # Keep the native button, text, keyboard focus and click bindings intact.
+        # Hold all five images even if the application photo cache evicts one.
+        states = ('normal', 'disabled', 'pressed', 'focus', 'hover')
+        self.faces = {s: self.photos.get(vp_display, text, width, height, self.side, s) for s in states}
+        self.configure(image=(self.faces['normal'], 'disabled', self.faces['disabled'],
+                              'pressed', self.faces['pressed'], 'focus', self.faces['focus'],
+                              'active', self.faces['hover']))
 
 
 class PlayerScorePanel(ttk.Frame):
@@ -116,7 +95,14 @@ class PlayerScorePanel(ttk.Frame):
             ('SCENARIO GOAL', lambda: ScoreDialog(app, side, reason=ScoreDialog.SCENARIO_GOAL), 1, 2),
         )
         self.buttons = []
-        self.style_name = action_style(app.root, side)
+        install_keycaps(app.root)
+        # The heading face has tall line spacing. Use compact legends on double-line keys.
+        self.action_face = font.Font(root=self, family='Segoe UI', size=-13, weight='bold')
+        self.style_name = f'Player{side}.Card.Compact.TButton'
+        style = ttk.Style(self)
+        style.configure(self.style_name, font=self.action_face, background=HANGARS[side],
+                        padding=(2, 0), anchor='center', justify='center', width=0)
+        style.map(self.style_name, background=[('disabled', HANGARS[side])])
         for text, command, row, column in commands:
             column = column if side == 0 else 2 - column
             button = ttk.Button(self.action_grid, text=text, style=self.style_name, command=command)
@@ -132,11 +118,13 @@ class PlayerScorePanel(ttk.Frame):
         score_width = 80 if width >= 580 else 70 if width >= 440 else 58
         self.action_grid.configure(width=action_width)
         self.score_slot.configure(width=score_width, height=72 if width >= 440 else 62)
-        _, mono = families(self)
-        small = action_width < 250
-        ttk.Style(self).configure(self.style_name, font=(mono, -10 if small else -13, 'bold'))
-        face = font.Font(root=self, family=mono, size=-10 if small else -13, weight='bold')
-        label_width = (action_width - 12) / 3 - 10
+        face = self.action_face
+        label_width = (action_width - 12) // 3 - 12
+        for size in (14, 13, 12, 11, 10, 9):
+            face.configure(size=-size)
+            if (face.metrics('linespace') <= 18 and
+                    max(face.measure(word) for word in ('GARRISON', 'SCENARIO', 'ENERGIZE')) <= label_width):
+                break
         for index, label in ((4, 'UNIT DEFEAT'), (5, 'SCENARIO GOAL')):
             self.buttons[index].configure(text=label.replace(' ', '\n') if face.measure(label) > label_width else label)
         self.draw_identity()
@@ -145,18 +133,25 @@ class PlayerScorePanel(ttk.Frame):
         canvas = self.identity
         canvas.delete('all')
         width, height = canvas.winfo_width(), canvas.winfo_height()
-        if width < 8:
+        if min(width, height) < 12:
             return
-        name_size = 30 if width >= 210 else 25 if width >= 150 else 20 if width >= 100 else 15
-        self.name_face.configure(size=-name_size)
+        self.plate = self.app.photos.get(player_plate, width, height, self.side)
+        canvas.create_image(0, 0, image=self.plate, anchor='nw')
+        inset = 10 if width >= 120 else 6
+        width -= inset * 2
+        name = self.app.match.players[self.side]
+        for size in range(min(30, max(15, width // 6)), 13, -1):
+            self.name_face.configure(size=-size)
+            if self.name_face.measure(name) <= width:
+                break
         color = 'BLUE' if self.side == 0 else 'RED'
         meta = f'PLAYER {self.side + 1} // {color}' if width >= 145 else f'P{self.side + 1} / {color}'
         self.meta_face.configure(size=-11 if width >= 100 else -9)
         anchor = 'w' if self.side == 0 else 'e'
-        x = 0 if self.side == 0 else width
+        x = inset if self.side == 0 else width + inset
         top = height / 2 - 17
         canvas.create_text(x, top, text=fit_text(meta, width, self.meta_face), anchor=anchor,
-                           font=self.meta_face, fill=SIDES[self.side])
-        canvas.create_text(x, top + 25, text=fit_text(self.app.match.players[self.side], width, self.name_face),
-                           anchor=anchor, font=self.name_face, fill=SIDES[self.side])
+                           font=self.meta_face, fill=PLAYER_TAG)
+        canvas.create_text(x, top + 25, text=fit_text(name, width, self.name_face),
+                           anchor=anchor, font=self.name_face, fill=PLAYER_INK[self.side])
 

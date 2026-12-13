@@ -321,6 +321,51 @@ def tint_token(image, tint):
     return result
 
 
+
+@lru_cache(maxsize=4)
+def round_arrow_art(direction, color):
+    """Centered chevron independent of the display font's baseline."""
+    scale = 4
+    image = Image.new("RGBA", (20 * scale, 20 * scale))
+    points = [(13, 4), (7, 10), (13, 16)]
+    if direction > 0:
+        points = [(20 - x, y) for x, y in points]
+    ImageDraw.Draw(image).line([(x * scale, y * scale) for x, y in points],
+                               fill=color, width=3 * scale, joint="curve")
+    return image.resize((20, 20), Image.Resampling.LANCZOS)
+
+
+@lru_cache(maxsize=32)
+def deploy_button_art(width, height):
+    """Rounded amber lens with a bright center and a shaded perimeter."""
+    scale = 3
+    size = width * scale, height * scale
+    image = Image.new("RGBA", size)
+    center_color = (255, 204, 119)
+    edge_color = (143, 77, 29)
+    pixels = []
+    for y in range(size[1]):
+        ny = abs(2 * y / (size[1] - 1) - 1)
+        for x in range(size[0]):
+            nx = abs(2 * x / (size[0] - 1) - 1)
+            edge = min(1, (nx ** 4 + ny ** 4) ** .25)
+            shade = edge ** 3 * .85
+            color = tuple(round(bright + (dark - bright) * shade)
+                          for bright, dark in zip(center_color, edge_color))
+            pixels.append((*color, 255))
+    image.putdata(pixels)
+    radius = min(11, height / 3) * scale
+    bounds = (scale, scale, size[0] - scale - 1, size[1] - 2 * scale - 1)
+    mask = Image.new("L", size)
+    ImageDraw.Draw(mask).rounded_rectangle(bounds, radius=radius, fill=255)
+    image.putalpha(mask)
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(bounds, radius=radius, outline="#6E482B", width=scale)
+    draw.rounded_rectangle((2 * scale, 2 * scale, size[0] - 2 * scale - 1, size[1] - 3 * scale - 1),
+                           radius=radius - scale, outline="#E3B374", width=scale)
+    return image.resize((width, height), Image.Resampling.LANCZOS)
+
+
 def launch_mark(width=26):
     image = Image.new("RGB", (26, 21), "#3F2B1C")
     draw = ImageDraw.Draw(image)

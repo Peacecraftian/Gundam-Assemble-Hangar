@@ -28,7 +28,7 @@ def choice_style(root):
     element = name + '.face'
     if element not in style.element_names():
         surface_element(root, style, element, KEY_FACE, '#788681', radius=4, depth=1,
-                        backdrop=PANEL, states=(
+                        states=(
                             (('disabled',), DISABLED_WELL, BORDER, 0),
                             (('selected', 'focus'), '#60452E', FOCUS, 0),
                             (('selected',), '#60452E', AMBER, 0),
@@ -39,7 +39,7 @@ def choice_style(root):
     _, mono = families(root)
     style.configure(name, font=(mono, -18, 'bold'), foreground=INK, background=PANEL,
                     padding=2, width=0, anchor='center')
-    style.map(name, foreground=[('disabled', DISABLED), ('selected', AMBER)])
+    style.map(name, background=[], foreground=[('disabled', DISABLED), ('selected', AMBER)])
     return name
 
 

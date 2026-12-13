@@ -6,18 +6,20 @@ from tkinter import font, ttk
 from PIL import Image
 
 from .artwork import (
-    decal_art, fitted_card, hangar_background, hangar_card, hangar_header, hazard_mark, launch_mark, status_art,
+    decal_art, deploy_button_art, fitted_card, hangar_background, hangar_card, hangar_header, hazard_mark, launch_mark, status_art,
     timeline_portrait, token_art, upgrade_art,
 )
 from .attack_overlay import AttackOverlay
+from .card_panel import PLAYER_INK, PLAYER_TAG
 from .catalog import ROUNDS
 from .match import SHIELD_SLOTS, STATUS_EFFECTS
 from .remote_overlay import RemoteWeaponOverlay, contains
 from .theme import (
-    AMBER, AMBER_INK, AMBER_WELL, BORDER, CELL, ENERGY_SEGMENTS, ENERGY_YELLOW, FOCUS, HANGARS, INK, MUTED,
-    PANEL, RAIL, SCORE_FAMILY, SERVICE_ORANGE, SIDE_EDGES, SIDES, app_cursor, drag_pose, draw_segments, draw_well,
+    AMBER, AMBER_INK, BORDER, CELL, ENERGY_SEGMENTS, ENERGY_YELLOW, FOCUS, HANGARS, INK, MUTED,
+    PANEL, SCORE_FAMILY, SERVICE_ORANGE, SIDE_EDGES, SIDES, app_cursor, drag_pose, draw_segments, draw_well,
     families,
 )
+from .timeline_panel import RULER_HEIGHT, RULER_INK, round_edge, timeline_surface
 
 
 def fit_text(text, width, face):
@@ -60,9 +62,9 @@ class Hangar(ttk.Frame):
         self.face = font.Font(root=self, family="Segoe UI", size=9)
         heading, _mono = families(self)
         self.heading_face = font.Font(root=self, family=heading, size=-16, weight="bold")
-        self.deploy_face = font.Font(root=self, family=heading, size=-12, weight="bold")
+        self.deploy_face = font.Font(root=self, family=heading, size=-15, weight="bold")
         self.deploy_photo = app.photos.get(launch_mark, 16)
-        self.deploy_width = self.deploy_photo.width() + self.deploy_face.measure("Deploy") + 17
+        self.deploy_width = max(64, self.deploy_face.measure("Deploy") + 18)
         self.canvas = tk.Canvas(self, background=HANGARS[side], highlightthickness=1, width=1, height=1,
                                 highlightbackground=HANGARS[side], highlightcolor=FOCUS, takefocus=True)
         self.scrollbar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
@@ -228,7 +230,7 @@ class Hangar(ttk.Frame):
                                    fill=INK, font=self.face, anchor="w", tags=(tag,))
             shield_right = left + width - 3
             if reserve and editable:
-                shield_right = self.draw_deploy(left + width - 5, art_top + 1, height, tag) - 4
+                shield_right = self.draw_deploy(left + width - 5, art_top + 1, displayed - 2, tag) - 4
             if unit.shield_active:
                 self.draw_shields(unit, shield_right, art_top + 2, tag, minimum=left + round(width * .42))
             status_width = self.draw_statuses(unit, left + width, bottom, tag)
@@ -247,20 +249,24 @@ class Hangar(ttk.Frame):
         else:
             self.scrollbar.place_forget()
 
-    def draw_deploy(self, right, top, card_height, tag):
+    def draw_deploy(self, right, top, available_height, tag):
         left = right - self.deploy_width
-        height = min(24, max(14, round(card_height * .145) - 2))
+        height = min(44, available_height)
         bottom = top + height
         center = (top + bottom) / 2
         canvas = self.canvas
         tags = (tag, "deploy")
-        canvas.create_rectangle(left, top + 1, right, bottom + 1,
-                                fill="#181411", width=0, tags=tags)
-        canvas.create_rectangle(left, top, right, bottom,
-                                fill=SERVICE_ORANGE, outline="#FFCB87", tags=tags)
-        canvas.create_image(left + 6, center, anchor="w", image=self.deploy_photo, tags=tags)
-        canvas.create_text(left + self.deploy_photo.width() + 10, center, anchor="w",
-                           text="Deploy", fill=AMBER_INK, font=self.deploy_face, tags=tags)
+        face = self.app.photos.get(deploy_button_art, self.deploy_width, height)
+        self.photos.append(face)
+        canvas.create_image(left, top, anchor="nw", image=face, tags=tags)
+        center_x = (left + right) / 2
+        if height >= 38:
+            canvas.create_image(center_x, center - 9, image=self.deploy_photo, tags=tags)
+            text_y = center + 8
+        else:
+            text_y = center
+        canvas.create_text(center_x, text_y, text="Deploy", fill=AMBER_INK,
+                           font=self.deploy_face, tags=tags)
         return left
 
     def draw_summary(self, unit, left, right, y, selected, tag):
@@ -358,20 +364,21 @@ class Hangar(ttk.Frame):
 
 
 class RemoteWeaponReadout(ttk.Frame):
-    def __init__(self, parent, app, weapon):
-        super().__init__(parent, style="Rail.TFrame", padding=(5, 3))
+    def __init__(self, parent, app, weapon, *, card_panel=False):
+        prefix = "Card." if card_panel else ""
+        super().__init__(parent, style="CardTrack.TFrame" if card_panel else "Rail.TFrame", padding=(5, 3))
         self.weapon = weapon
         self.columnconfigure(1, weight=1)
-        ttk.Label(self, text=weapon.name, style="RailMeta.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8))
-        self.status = ttk.Label(self, style="RailMeta.TLabel", width=1)
+        ttk.Label(self, text=weapon.name, style=prefix + "RailMeta.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 8))
+        self.status = ttk.Label(self, style=prefix + "RailMeta.TLabel", width=1)
         self.status.grid(row=0, column=1, sticky="ew")
-        self.deploy = ttk.Button(self, text="Deploy RWS", style="Service.TButton",
+        self.deploy = ttk.Button(self, text="Deploy RWS", style=prefix + "Service.TButton",
                                  command=lambda: app.deploy_remote_weapon(weapon))
         self.deploy.grid(row=0, column=2, columnspan=2, sticky="e")
-        self.damage = ttk.Button(self, text="− HP", width=5, style="Compact.TButton",
+        self.damage = ttk.Button(self, text="− HP", width=5, style=prefix + "Compact.TButton",
                                  command=lambda: app.adjust_remote_weapon_hp(weapon, -1))
         self.damage.grid(row=0, column=2, padx=(0, 2))
-        self.repair = ttk.Button(self, text="+ HP", width=5, style="Compact.TButton",
+        self.repair = ttk.Button(self, text="+ HP", width=5, style=prefix + "Compact.TButton",
                                  command=lambda: app.adjust_remote_weapon_hp(weapon, 1))
         self.repair.grid(row=0, column=3)
 
@@ -693,13 +700,16 @@ class CardPreview(ttk.Frame):
 
 class Timeline(tk.Canvas):
     def __init__(self, parent, app):
-        super().__init__(parent, background=CELL, highlightthickness=0, width=1, height=126)
+        super().__init__(parent, background="#191919", highlightthickness=0, width=1, height=103 + RULER_HEIGHT)
         self.app = app
         heading, mono = families(self)
         self.face = font.Font(root=self, family=heading, size=10, weight="bold")
         self.dense_face = font.Font(root=self, family=heading, size=8, weight="bold")
         self.meta = font.Font(root=self, family=mono, size=8)
         self.badge = font.Font(root=self, family=mono, size=7, weight="bold")
+        self.scale_face = font.Font(root=self, family="Segoe UI", size=-15, weight="bold")
+        self.label_face = font.Font(root=self, family="Segoe UI", size=-12, weight="bold")
+        self.player_face = font.Font(root=self, family="Segoe UI", size=-13, weight="bold")
         self.number_faces = {}
         self.portraits = {}
         self.cell_decals = {}
@@ -736,47 +746,40 @@ class Timeline(tk.Canvas):
         self.overflow.clear()
         self.scroll_limits.clear()
         width, height = self.winfo_width(), self.winfo_height()
-        if width < 300 or height < 75:
+        if width < 300 or height < RULER_HEIGHT + 52:
             return
         match = self.app.match
-        gutter, header = min(130, max(68, width // 13)), 23
+        gutter, header = min(130, max(68, width // 13)), RULER_HEIGHT
         lane_height = (height - header) // 2
-        self.create_text(8, 11, text="ROUND", fill=MUTED, font=self.meta, anchor="w")
+        self.surface = self.app.photos.get(timeline_surface, width, height, gutter, match.round)
+        self.create_image(0, 0, anchor="nw", image=self.surface)
+        self.create_text(gutter / 2, header / 2, text="ROUND", fill=RULER_INK, font=self.label_face)
+        self.player_face.configure(size=-13 if gutter >= 110 else -11)
         for side in range(2):
             y = header + lane_height * side
-            self.create_rectangle(0, y, gutter - 1, y + lane_height - 1,
-                                  fill=HANGARS[side], outline=SIDE_EDGES[side])
             center = y + lane_height / 2
-            self.create_text(8, center - 9, text=f"PLAYER {side + 1}", fill=SIDES[side], font=self.meta, anchor="w")
-            name = fit_text(match.players[side], gutter - 16, self.face)
-            self.create_text(8, center + 9, text=name, fill=SIDES[side], font=self.face, anchor="w")
+            self.create_text(9, center - 8, text=f"PLAYER {side + 1}", fill=PLAYER_TAG, font=self.meta, anchor="w")
+            name = fit_text(match.players[side], gutter - 16, self.player_face)
+            self.create_text(8, center + 8, text=name, fill=PLAYER_INK[side], font=self.player_face, anchor="w")
         for round_number in range(1, ROUNDS + 1):
-            active = round_number == match.round
-            x = gutter + (width - gutter) * (round_number - 1) // ROUNDS
-            right = gutter + (width - gutter) * round_number // ROUNDS - 1
-            self.create_rectangle(x, 0, right, header - 1,
-                                  fill=AMBER_WELL if active else RAIL, outline=AMBER if active else BORDER)
-            self.create_text(x + 7, 11, text=f"{round_number:02d}", font=self.meta, anchor="w",
-                             fill=AMBER if active else INK)
-            if active:
-                self.create_text(right - 5, 11, text="CURRENT" if right - x > 74 else "NOW",
-                                 font=self.badge, fill=AMBER, anchor="e")
+            x = round_edge(width, gutter, round_number - 1)
+            right = round_edge(width, gutter, round_number) - 1
+            self.create_text((x + right) / 2, 10, text=f"{round_number:02d}", font=self.scale_face, fill=RULER_INK)
             for side in range(2):
                 top = header + side * lane_height
                 bounds = (x, top, right, top + lane_height - 1)
                 key = side, round_number
                 self.cells[key] = bounds
-                self.create_rectangle(*bounds, fill=AMBER_WELL if active else PANEL if round_number % 2 else CELL,
-                                      outline=AMBER if active else BORDER)
-                if round_number % 2 == 0:
+                units = match.tokens(side, match.phase, round_number)
+                if not units:
                     self.draw_cell_decal(side, bounds)
-                self.draw_stack(key, match.tokens(side, match.phase, round_number))
+                self.draw_stack(key, units)
         if self.dragging and self.drag_pointer is not None:
             self.draw_drop_guides(match.unit(self.press[0]), *self.drag_pointer)
 
     def draw_cell_decal(self, side, bounds):
         left, top, right, bottom = bounds
-        size = min(74, right - left - 6), min(50, bottom - top - 6)
+        size = min(48, right - left - 6), min(32, bottom - top - 6)
         key = side, size
         if key not in self.cell_decals:
             transpose = Image.Transpose.FLIP_TOP_BOTTOM if side else None
@@ -825,15 +828,26 @@ class Timeline(tk.Canvas):
             dx, dy = px - center_x, py - center_y
             return center_x + dx * cosine + dy * sine, center_y + dy * cosine - dx * sine
 
-        def rectangle(left, top, right, bottom, **options):
-            if angle:
+        def rectangle(left, top, right, bottom, *, radius=0, **options):
+            if radius:
+                radius = min(radius, (right - left) / 2, (bottom - top) / 2)
+                corners = []
+                for cx, cy, start in ((right - radius, top + radius, -90),
+                                      (right - radius, bottom - radius, 0),
+                                      (left + radius, bottom - radius, 90),
+                                      (left + radius, top + radius, 180)):
+                    for step in range(6):
+                        theta = radians(start + step * 18)
+                        corners.append(point(cx + radius * cos(theta), cy + radius * sin(theta)))
+                self.create_polygon(*corners, tags=tags, **options)
+            elif angle:
                 corners = (point(left, top), point(right, top), point(right, bottom), point(left, bottom))
                 self.create_polygon(*corners, tags=tags, **options)
             else:
                 self.create_rectangle(left, top, right, bottom, tags=tags, **options)
 
-        rectangle(x + 1, y + 2, right + 1, bottom + (4 if ghost else 1), fill=CELL, width=0)
-        rectangle(*box, fill=PANEL, width=0)
+        rectangle(x + 1, y + 2, right + 1, bottom + (4 if ghost else 1), radius=5, fill=CELL, width=0)
+        rectangle(*box, radius=5, fill=PANEL, width=0)
         height = max(0, round(bottom - y - 2))
         slot = f"{unit.slot:02d}"
         number_size = min(15, max(8, round(height * .46)), max(5, int(height)),
@@ -844,7 +858,7 @@ class Timeline(tk.Canvas):
         number_width = min(max(number_face.measure(slot) + 6, round(height * .82)),
                            (right - x) * (.34 if dense else .45))
         number_right = x + 1 + number_width
-        rectangle(x + 1, y + 1, number_right, bottom - 1, fill=color, width=0)
+        rectangle(x + 1, y + 1, number_right, bottom - 1, radius=3, fill=color, width=0)
         self.create_text(*point(x + 1 + number_width / 2, center_y),
                          text=slot, fill=CELL, font=number_face, angle=angle, tags=tags)
 
@@ -874,7 +888,7 @@ class Timeline(tk.Canvas):
             label = label.removesuffix(" (EW)").replace("Gundam ", "", 1)
         self.create_text(*point(name_left, center_y), anchor="w",
                          text=fit_text(label, available, face), fill=INK, font=face, angle=angle, tags=tags)
-        rectangle(*box, fill="", outline=edge, width=2 if selected else 1)
+        rectangle(*box, radius=5, fill="", outline=edge, width=2 if selected else 1)
 
     def start(self, event):
         self.finish_settle()
