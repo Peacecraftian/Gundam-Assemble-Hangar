@@ -37,7 +37,7 @@ class DicePrompt(Dialog):
         self.revision = app.revision if app is not None else None
         self.targets = []
         self.strength = tk.StringVar(master=self.window, value="0" if unit else "1")
-        self.accuracy = tk.StringVar(master=self.window, value="0")
+        self.accuracy = tk.StringVar(master=self.window, value=str((selected or profiles[0]).accuracy if profiles else 0))
         self.pool = tk.StringVar(master=self.window)
         panel = ttk.Frame(self.body, style="Panel.TFrame", padding=(14, 11))
         panel.pack(fill="both", expand=True)
@@ -47,10 +47,13 @@ class DicePrompt(Dialog):
         if unit:
             self.weapon = ttk.Combobox(panel, state="readonly", values=[profile.name for profile in profiles], width=29)
             self.weapon.current(profiles.index(selected) if selected else 0)
-            self.weapon.bind("<<ComboboxSelected>>", self.update_pool)
+            self.weapon.bind("<<ComboboxSelected>>", self.weapon_changed)
             field(panel, 1, "WEAPON", self.weapon)
-            self.printed = ttk.Label(panel, style="PanelMuted.TLabel")
-            self.printed.grid(row=2, columnspan=2, sticky="w", pady=(2, 6))
+            info = ttk.Frame(panel, style="PanelFill.TFrame")
+            info.grid(row=2, columnspan=2, sticky="ew", pady=(2, 6))
+            self.printed = ttk.Label(info, style="PanelMuted.TLabel")
+            self.printed.pack(anchor="w")
+            self.modifier_controls(info).pack(fill="x")
             self.initial_focus = self.weapon
             self.upgrades = tk.StringVar(master=self.window, value=str(unit.strength))
             field(panel, 3, "STRENGTH UPGRADES", spinner(panel, self.upgrades, 0, max(MAX_DICE, unit.strength)))
@@ -65,13 +68,14 @@ class DicePrompt(Dialog):
             ttk.Label(panel, text="Check range and line of sight at the table before declaring.",
                       style="PanelMuted.TLabel").grid(row=7, columnspan=2, sticky="w", pady=(4, 0))
         if unit and app is not None:
-            self.targets = [target for target in app.match.units if target.deployed and target.player != unit.player]
+            self.targets = [target for target in app.match.units if target.operational and target.player != unit.player]
             ttk.Label(panel, text="TARGET", style="Panel.FieldLabel.TLabel").grid(
                 row=8, columnspan=2, sticky="w", pady=(8, 3))
             self.target_choice = UnitPicker(panel, app, [(target, None) for target in self.targets])
             self.target_choice.grid(row=9, columnspan=2, sticky="ew")
             if len(self.targets) == 1:
                 self.target_choice.current(0)
+            self.target_choice.bind("<<UnitSelected>>", self.update_pool)
             self.initial_focus = self.target_choice
             ttk.Label(panel, text="Finalize rerolls, then apply damage to this target." if self.targets
                       else "No deployed enemy units. Deploy a target before attacking.",
@@ -82,7 +86,10 @@ class DicePrompt(Dialog):
             self.roll_button.state(["disabled"])
         self.window.bind("<Return>", lambda _event: self.roll())
         self.strength.trace_add("write", self.update_pool)
-        self.update_pool()
+        if unit:
+            self.weapon_changed()
+        else:
+            self.update_pool()
         self.show()
 
     def create_tray(self, *args, **kwargs):
@@ -92,23 +99,81 @@ class DicePrompt(Dialog):
     def attack(self):
         return self.profiles[self.weapon.current()] if self.unit else None
 
-    def dice_count(self):
+    def modifier_controls(self, parent, *, style="TRadiobutton", label="PanelMuted.TLabel"):
+        self.previous_weapon = self.attack()
+        self.entrenched = tk.IntVar(self.window, -1)
+        self.spend = tk.IntVar(self.window, 0)
+        frame = ttk.Frame(parent, style="PanelFill.TFrame")
+        self.conditions = []
+        for variable, choices in ((self.entrenched, ("No", "Yes  +2 STR")), (self.spend, ("Skip", "Spend 1 Energy"))):
+            row = ttk.Frame(frame, style="PanelFill.TFrame")
+            prompt = ttk.Label(row, style=label, wraplength=510)
+            prompt.pack(side="left", fill="x", expand=True)
+            for value, text in enumerate(choices):
+                button = ttk.Radiobutton(row, text=text, variable=variable, value=value,
+                                         command=self.update_pool, style=style, width=14)
+                button.pack(side="left", padx=4, ipady=5)
+            self.conditions.append((row, prompt, button))
+        return frame
+
+    def weapon_changed(self, *_):
+        attack = self.attack()
+        if attack.accuracy != self.previous_weapon.accuracy:
+            try:
+                manual = int(self.accuracy.get()) - self.previous_weapon.accuracy
+            except ValueError:
+                manual = 0
+            self.accuracy.set(str(manual + attack.accuracy))
+        if attack != self.previous_weapon:
+            self.spend.set(0)
+            self.previous_weapon = attack
+        objective, energy = self.conditions
+        for row, _, _ in self.conditions:
+            row.pack_forget()
+        if attack.objective_check:
+            objective[1].configure(text="Entrenched · On or adjacent to an Objective?")
+            objective[0].pack(fill="x", pady=(0, 8))
+        if attack.energy_option:
+            energy[1].configure(text=attack.energy_prompt + (" · No Energy" if not self.unit.energy else ""))
+            energy[2].state(["!disabled"] if self.unit.energy else ["disabled"])
+            energy[0].pack(fill="x", pady=(0, 8))
+        self.update_pool()
+
+    def options(self):
+        return dict(entrenched=self.entrenched.get() == 1, spend=self.spend.get() == 1)
+
+    def modifiers(self):
+        targets = []
+        if self.targets and self.target_choice.current() >= 0:
+            ids, _ = self.selected_targets()
+            targets = [target for target in self.targets if target.id in ids]
+        return self.attack().modifiers(targets, **self.options())
+
+    def base_dice(self):
         attack = self.attack()
         entered = whole_number(self.strength.get(), "Strength modifier" if attack else "Dice", -MAX_DICE, MAX_DICE)
         if attack:
             upgrades = whole_number(self.upgrades.get(), "Strength upgrades", 0)
-            return whole_number(attack.strength + upgrades + entered, "Dice", 0, MAX_DICE)
+            return attack.strength + upgrades + entered
         return whole_number(entered, "Dice", 1, MAX_DICE)
+
+    def dice_count(self):
+        bonus = self.modifiers().strength if self.unit else 0
+        return whole_number(self.base_dice() + bonus, "Dice", 0, MAX_DICE)
 
     def update_pool(self, *_args):
         attack = self.attack()
         if attack:
-            self.printed.configure(text=f"TL {attack.timeline}  ·  Range {attack.range}  ·  Strength {attack.strength}")
+            self.printed.configure(text=attack.details)
         try:
-            self.pool.set(f"Pool  ·  {self.dice_count()} D10")
+            note = self.modifiers().summary if attack else ""
+            self.pool.set(f"Pool  ·  {self.dice_count()} D10" + (f"  ·  {note}" if note else ""))
         except ValueError:
             self.pool.set(f"Enter a modifier that leaves 0–{MAX_DICE} dice." if attack
                           else f"Choose 1–{MAX_DICE} dice.")
+
+    def selected_targets(self):
+        return [self.targets[self.target_choice.current()].id], None
 
     def roll(self):
         target = None
@@ -119,6 +184,8 @@ class DicePrompt(Dialog):
                 if self.target_choice.current() < 0:
                     raise ValueError("Choose a deployed enemy target.")
                 target = self.targets[self.target_choice.current()]
+            if self.unit and self.attack().objective_check and self.entrenched.get() < 0:
+                raise ValueError("Confirm whether Guntank is on or adjacent to an Objective.")
             count = self.dice_count()
             accuracy = whole_number(self.accuracy.get(), "Accuracy modifier", -99, 99)
         except ValueError as error:
@@ -126,9 +193,14 @@ class DicePrompt(Dialog):
             return
         attack = self.attack()
         if attack and target is not None:
-            if not self.app.edit(lambda m: m.declare_attack(self.unit.id, target.id, attack, count, accuracy), self.window):
+            ids, terrain = self.selected_targets()
+            base = self.base_dice()
+            options = self.options()
+            if not self.app.edit(lambda m: m.declare_attack(self.unit.id, ids, attack, base, accuracy,
+                                                           terrain=terrain, **options), self.window):
                 return
             self.revision = self.app.revision
+            count = self.app.match.pending_attack["count"]
         title = f"{self.unit.label}  /  {attack.name}" if attack else "Free Roll"
         parent = self.window.master
         self.window.destroy()
@@ -175,13 +247,16 @@ class DiceTray(Dialog):
         heading = panel_heading(self.body, "D10", title)
         heading.pack(fill="x", pady=(0, 8))
         if target is not None:
+            group = (app.match.pending_attack or {}).get("targets") if app else None
             resolution = ttk.Frame(self.body, style="Panel.TFrame", padding=(9, 6))
             resolution.pack(fill="x", pady=(0, 6))
             resolution.columnconfigure(0, weight=1)
-            ttk.Label(resolution, text=f"TARGET  ·  {target.label}    |    Weapon TL {weapon.timeline}", style="Panel.TLabel", wraplength=420).grid(
+            subject = f"{len(group)} TARGETS · Shared roll" if group else f"TARGET  ·  {target.label}"
+            ttk.Label(resolution, text=f"{subject}    |    Weapon TL {weapon.timeline}", style="Panel.TLabel", wraplength=420).grid(
                 row=0, column=0, sticky="w")
             modifiers = ttk.Frame(resolution, style="PanelFill.TFrame")
-            modifiers.grid(row=0, column=1, sticky="e")
+            if not group:
+                modifiers.grid(row=0, column=1, sticky="e")
             ttk.Label(modifiers, text="DAMAGE MODIFIER", style="Panel.FieldLabel.TLabel").pack(side="left", padx=6)
             spinner(modifiers, self.damage_modifier, -99, 99, width=4).pack(side="left")
             self.damage_summary = ttk.Label(resolution, text="Damage is applied after the final roll.",
@@ -420,6 +495,8 @@ class DiceTray(Dialog):
         if self.target is not None:
             self.update_damage(hits)
         label = f"{hits} {'HIT' if hits == 1 else 'HITS'}" if attack else f"{len(results)} D10  /  TOTAL {sum(self.values)}"
+        if getattr(self, "group", None):
+            label = f"{hits} BASE HITS"
         detail = (f"{criticals} critical  ·  {results.count('miss')} misses  ·  Accuracy {accuracy:+d}"
                   if attack else "DICE RESULTS")
         cols = max(1, min(len(results), width // 53 - 1))
@@ -466,7 +543,7 @@ class DiceTray(Dialog):
             self.damage_summary.configure(text="The match changed. Close this roll and start a new attack.")
             return
         defeated = damage > 0 and damage >= self.target.hp
-        outcome = (f"DEFEAT · +{self.target.card.vp} VP · Reserve / TL +2 / HP restored" if defeated
+        outcome = (self.target.defeat_summary if defeated
                    else f"HP {self.target.hp} → {max(0, self.target.hp-damage)}")
         shields = "Shield" if blocked == 1 else "Shields"
         self.damage_summary.configure(text=f"{hits} hits {modifier:+d} modifier − {blocked} {shields} = {damage} damage  ·  {outcome}")

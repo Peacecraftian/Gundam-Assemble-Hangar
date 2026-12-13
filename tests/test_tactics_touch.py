@@ -52,6 +52,21 @@ class TacticsTouchTests(unittest.TestCase):
             self.assertEqual(s.offsets,[0,3])
             pick.assert_not_called()
 
+    def test_dx01_search_opens_signature_and_scenario_cards(self):
+        s = self.screen
+        for query, number in (("DX01-T01", "DX01-T01"), ("Three-Pronged Assault", "DX01-T17"),
+                              ("Casval's Vengeance", "DX01-T34"), ("dx01-t36", "DX01-T36")):
+            with self.subTest(query=query):
+                s.query.set(query)
+                self.settle(450)
+                self.assertEqual(s.selected, number)
+                self.assertIsNotNone(s.preview)
+                self.assertTrue(s.canvas.find_withtag("preview"))
+                s.clear()
+                self.settle(450)
+                self.assertIsNone(s.selected)
+                self.assertIn(number, s.slots)
+
     def test_tap_waits_for_release_and_small_jitter_remains_a_tap(self):
         s=self.screen
         number=next(iter(s.slots))

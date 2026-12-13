@@ -204,8 +204,7 @@ final class Timeline extends LinearLayout {
             strip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             token.addView(strip,new FrameLayout.LayoutParams(-1,dp(dense?24:30),Gravity.CENTER));
             ImageView face=new ImageView(getContext());
-            String number=unit.get("card").get("number").toString();
-            face.setImageDrawable(ConsoleSkin.art(getContext(),"portraits/"+number+".webp"));
+            face.setImageDrawable(ConsoleSkin.portrait(getContext(),unit));
             face.setScaleType(ImageView.ScaleType.CENTER_CROP);
             boolean narrow=getResources().getConfiguration().screenWidthDp<1000;
             strip.addView(face,dp(dense||narrow?21:28),-1);

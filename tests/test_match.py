@@ -5,7 +5,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
-from companion.catalog import ASSETS, card_source_directory, load_catalog, load_remote_weapons
+from companion.catalog import ASSETS, card_source_directory, load_catalog, load_remote_weapons, load_unit_forms, sortie_filename
 from companion.match import GARRISON_DEFEAT, GARRISON_RESCUE, UPGRADES, Match
 from companion.storage import UNDO_LIMIT, MatchStore, SaveConflict
 
@@ -26,6 +26,136 @@ class MatchTests(unittest.TestCase):
             ["Kai", "Char"], "Test scenario", 2,
             [["EX01-U02", "EX01-U02", "ST01-U01"], ["ST01-U04", "PA01-U02", "PA01-U03"]], self.catalog,
         )
+
+    def test_zeong_escape_and_vengeful_echo_preserve_the_roster_snapshot(self):
+        match = Match.new(["Blue", "Red"], "", 2, [["ST01-U01", "DX01-U09"], ["ST01-U04"]], self.catalog)
+        head = load_unit_forms(self.catalog)["DX01-U09A"]
+        match.deploy_unit(2)
+        match.move_token(1, 1, 10)
+        match.move_token(2, 1, 10)
+        unit = match.unit(2)
+        unit.hp, unit.energy, unit.strength, unit.speed = 1, 3, 2, 1
+        unit.statuses = ["Disarm", "Slow"]
+        unit.shield_spent = 1
+        unit.note = "Objective 3"
+        base = unit.card
+        self.assertTrue(unit.can_escape)
+        before = match.to_json()
+        rev = self.store.save(match, 0)
+        self.assertFalse(match.defeat_unit(2, 1, escape_form=head))
+        rev = self.store.save(match, rev)
+        match, rev = self.store.load()
+        unit = match.unit(2)
+        self.assertEqual((unit.id, unit.slot, unit.player, unit.phase, unit.round, unit.stack), (2, 2, 0, 1, 10, 1))
+        self.assertEqual((unit.card.number, unit.card.timeline, unit.hp, unit.energy), (head.number, None, 3, 2))
+        self.assertEqual((unit.speed, unit.strength, unit.shield_spent, unit.note), (1, 2, 1, "Objective 3"))
+        self.assertEqual(unit.statuses, ["Disarm", "Slow"])
+        self.assertTrue(unit.operational)
+        self.assertFalse(unit.can_escape)
+        self.assertEqual(match.scores, [])
+        escaped = match.to_json()
+        self.assertTrue(match.defeat_unit(2, 1))
+        rev = self.store.save(match, rev)
+        self.assertEqual((unit.card, unit.hp, unit.energy, unit.phase, unit.round), (base, 13, 2, 2, 2))
+        self.assertEqual((unit.deployed, unit.statuses, unit.original_card), (False, [], None))
+        self.assertEqual((unit.speed, unit.strength, unit.shield_spent), (1, 2, 1))
+        self.assertEqual(match.total(1), 9)
+        self.assertIn("Zeong Head", match.scores[0].reason)
+        restored, rev = self.store.undo(rev)
+        self.assertEqual(restored.to_json(), escaped)
+        original, _ = self.store.undo(rev)
+        self.assertEqual(original.to_json(), before)
+        original.defeat_unit(2, 1)
+        self.assertEqual(original.total(1), 9)
+        self.assertEqual((original.unit(2).energy, original.unit(2).deployed), (3, False))
+
+    def test_zeong_only_escapes_a_lethal_attack_with_energy(self):
+        match = Match.new(["Blue", "Red"], "", 2, [["ST01-U01"], ["DX01-U09"]], self.catalog)
+        head = load_unit_forms(self.catalog)["DX01-U09A"]
+        match.deploy_unit(1)
+        match.deploy_unit(2)
+        unit = match.unit(2)
+        self.assertFalse(unit.can_escape)
+        with self.assertRaisesRegex(ValueError, "Energy"):
+            match.defeat_unit(2, 1, escape_form=head)
+        unit.energy, unit.hp, unit.shield_active = 1, 2, 1
+        before = match.to_json()
+        with self.assertRaisesRegex(ValueError, "lethal"):
+            match.resolve_attack(1, 2, 2, timeline_cost=2, escape_form=head)
+        self.assertEqual(match.to_json(), before)
+        self.assertFalse(match.resolve_attack(1, 2, 3, timeline_cost=2, escape_form=head))
+        self.assertEqual((unit.hp, unit.energy, unit.shield_spent), (3, 0, 1))
+        self.assertEqual(match.total(0), 0)
+        self.assertTrue(match.resolve_attack(1, 2, 3))
+        self.assertEqual((unit.card.number, unit.hp, match.total(0)), ("DX01-U09", 13, 9))
+        match.deploy_unit(2)
+        self.assertTrue(match.resolve_attack(1, 2, 13))
+        self.assertEqual(match.total(0), 18)
+
+    def test_carrier_defeat_removes_token_without_removing_the_board_unit(self):
+        for number, points, side in (("DX01-U06", 15, 0), ("DX01-U12", 12, 1)):
+            with self.subTest(card=number):
+                squads = [["ST01-U01"], ["ST01-U04"]]
+                squads[side].append(number)
+                match = Match.new(["Blue", "Red"], "", 2, squads, self.catalog)
+                carrier = next(u for u in match.units if u.card.number == number)
+                ally = next(u for u in match.units if u.player == side and u != carrier)
+                enemy = next(u for u in match.units if u.player != side)
+                uid = carrier.id
+                match.deploy_unit(uid)
+                match.deploy_unit(enemy.id)
+                match.move_token(uid, 2, 10)
+                match.move_token(ally.id, 2, 10)
+                match.adjust_unit_counter(uid, "Slow", 1)
+                match.defeat_unit(uid, 1)
+                match = Match.from_json(match.to_json())
+                carrier = match.unit(uid)
+                self.assertTrue(carrier.deployed and carrier.disabled)
+                self.assertFalse(carrier.operational)
+                self.assertEqual((carrier.hp, carrier.statuses), (0, []))
+                self.assertEqual(match.total(1 - side), points)
+                self.assertEqual(match.total(side), 0)
+                self.assertEqual(match.scores[0].phase, 1)
+                self.assertNotIn(carrier, match.timeline_units)
+                self.assertEqual([(u.id, u.stack) for u in match.tokens(side, 2, 10)], [(ally.id, 0)])
+                before = match.to_json()
+                for action, args in (
+                    (match.defeat_unit, (uid, 1)), (match.deploy_unit, (uid,)),
+                    (match.move_token, (uid, 1, 1)), (match.energize_unit, (uid,)),
+                    (match.dash_unit, (uid,)), (match.record_garrison, (uid, 1, GARRISON_RESCUE)),
+                    (match.resolve_attack, (enemy.id, uid, 5)), (match.resolve_attack, (uid, enemy.id, 5)),
+                    (match.adjust_unit_counter, (uid, "hp", 1)),
+                ):
+                    with self.assertRaisesRegex(ValueError, "disabled", msg=action.__name__):
+                        action(*args)
+                    self.assertEqual(match.to_json(), before)
+                match.deploy_unit(ally.id)
+                self.assertTrue(match.unit(ally.id).operational)
+
+    def test_lethal_attack_disables_carrier_only_after_shields_and_undo_restores_token(self):
+        for number, points in (("DX01-U06", 15), ("DX01-U12", 12)):
+            with self.subTest(card=number):
+                match = Match.new(["Blue", "Red"], "", 2, [["ST01-U01"], [number]], self.catalog)
+                match.deploy_unit(1)
+                match.deploy_unit(2)
+                target = match.unit(2)
+                match.adjust_unit_counter(2, "shields", 1)
+                self.assertFalse(match.resolve_attack(1, 2, target.hp))
+                self.assertEqual((target.hp, target.operational, match.total(0)), (1, True, 0))
+                before = match.to_json()
+                rev = self.store.save(match, self.store.load()[1], replace=True)
+                self.assertTrue(match.resolve_attack(1, 2, 1, timeline_cost=2))
+                self.store.save(match, rev)
+                reopened = MatchStore(self.path)
+                try:
+                    saved, rev = reopened.load()
+                    self.assertTrue(saved.unit(2).disabled)
+                    self.assertEqual(saved.total(0), points)
+                    self.assertEqual([u.id for u in saved.timeline_units], [1])
+                    restored, _ = reopened.undo(rev)
+                    self.assertEqual(restored.to_json(), before)
+                finally:
+                    reopened.close()
 
     def test_scenario_saves_upgrade_existing_database_without_changing_match_history(self):
         revision = self.store.save(self.match, 0)
@@ -84,6 +214,10 @@ class MatchTests(unittest.TestCase):
 
     def test_supplied_cards_have_printed_stats(self):
         expected = {
+            "DX01-U01": (12, 8, 4), "DX01-U02": (14, 8, 2), "DX01-U03": (11, 7, 3),
+            "DX01-U04": (10, 6, 1), "DX01-U05": (10, 5, 2), "DX01-U06": (30, 15, 5),
+            "DX01-U07": (9, 5, 1), "DX01-U08": (12, 6, 3), "DX01-U09": (13, 9, 3),
+            "DX01-U10": (12, 7, 2), "DX01-U11": (8, 5, 2), "DX01-U12": (20, 12, 5),
             "EX01-U01": (14, 10, 3), "EX01-U02": (8, 5, 1), "EX01-U03": (11, 7, 2),
             "EX02-U01": (16, 10, 1), "EX02-U02": (12, 7, 2), "EX02-U03": (13, 8, 3),
             "PA01-U01": (17, 10, 1), "PA01-U02": (12, 7, 2), "PA01-U03": (13, 7, 2),
@@ -93,7 +227,22 @@ class MatchTests(unittest.TestCase):
         for number, stats in expected.items():
             card = self.catalog[number]
             self.assertEqual((card.hp, card.vp, card.timeline), stats, number)
-        self.assertEqual([card.number for card in self.catalog.values() if card.mass_produced], ["EX01-U02"])
+        self.assertCountEqual([card.number for card in self.catalog.values() if card.mass_produced],
+                              ["EX01-U02", "DX01-U04", "DX01-U05", "DX01-U07", "DX01-U08", "DX01-U11"])
+
+    def test_dx01_printed_and_sortie_pairs_and_alternate_form(self):
+        head = load_unit_forms(self.catalog)["DX01-U09A"]
+        self.assertEqual((head.parent, head.hp, head.vp), ("DX01-U09", 3, 9))
+        self.assertNotIn(head.number, self.catalog)
+        self.assertNotIn(head.number, self.weapons)
+        folder = card_source_directory(ASSETS, "Unit Cards")
+        for card in [head, *(self.catalog[f"DX01-U{i:02}"] for i in range(1, 13))]:
+            self.assertEqual(card.image, f"img_card_front_{card.number.lower()}_en.webp")
+            self.assertTrue((folder / card.image).is_file())
+            self.assertTrue((folder / sortie_filename(card.image)).is_file())
+        match = Match.new(["Blue", "Red"], "", 2, [["DX01-U04", "DX01-U04", "DX01-U06"],
+                                                  ["DX01-U09", "DX01-U12"]], self.catalog)
+        self.assertEqual([u.hp for u in Match.from_json(match.to_json()).units], [10, 10, 30, 13, 20])
 
     def test_new_squad_allows_only_mass_produced_duplicates_by_card_number(self):
         with self.assertRaisesRegex(ValueError, "can only appear once"):

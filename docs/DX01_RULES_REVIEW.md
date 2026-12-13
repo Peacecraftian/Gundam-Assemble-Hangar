@@ -1,0 +1,82 @@
+# DX01 Unit Cards and the December rules update
+
+Reviewed against the [Official Core Rulebook v1.3, December 11, 2026](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf) and the [English DX01 Unit Cards](../authoring/cards/Unit%20Cards/). The [change log, pp. 58–59](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=58) identifies revisions since the November edition. Several features below are existing rules that this release makes more important.
+
+**Table guidance.** Use Mission Sortie to select the twelve starting cards. The Match Console shows printed rules and provides twenty base attacks. Open Zeong in View Card and choose **Zeong Head** to read its alternate form. Zeong can now transform during play. The attack prompt handles the conditional modifiers below. Players still check tabletop positioning and resolve other responses.
+
+## Remaining work · December 13, 2026
+
+This review covers the 12 starting DX01 Unit Cards and Zeong Head, the shared [match rules](../companion/match.py), [attack effects](../companion/attacks.py), [ability damage](../companion/abilities.py) and the [Android session](../platforms/android/app/src/main/python/tablet.py). The attack profiles and defeat exceptions are in place. Players still verify physical positions. These are the remaining changes I would prioritize for the tracker.
+
+| Priority | Missing interaction | What to verify |
+| --- | --- | --- |
+| 1 | **Guncannon U02 · Cowardly Shot** | After either attack resolves combat damage, offer to spend 1 Energy to give the target Slow if it remains an eligible unit. Allow a decline. This response is separate from the weapon’s critical effect. |
+| 2 | **GM U04 · Challenge and Guard** | Before rolling, let a GM outside the defending group swap with a defending ally within Range 2 if the swap is legal on the table. Update target-dependent bonuses and terrain without paying TL twice. After rolling, only that GM can spend 1 Energy on Guard to gain one new Shield before damage. Keep previously spent Shields inactive. See [pp. 26 and 51](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=51). |
+| 3 | **Zaku Minelayer U10 · Mine Cluster and Mine Pack Thrusters** | Track the six mines separately from RWS, including placement, retrieval and persistence through defeat. See the component rules below. |
+| 4 | **Broader target selection** | The attack picker accepts units and one generic Garrison. Allow more than one distinct Garrison in an area attack and allow deployed RWS as attack targets. Resolve HP and scoring separately, skip statuses on RWS, and pay weapon TL once. Direct ability damage already offers RWS where eligible. |
+
+**Shared timing.** A round can contain several activations. Track each Command once per activation and retain activation-long benefits such as Long Range Assault and Saturated Fire for additional attacks. Refresh spent Shields at the start of the unit’s next activation. Selecting a portrait to inspect it should never start an activation. For timed Responses, record which unit used which ability against which attack. In particular, the direct-damage menu supports Tri-Star Assault and Artillery Support but relies on players to prevent duplicate use. See [pp. 14, 26, 30–31 and 38](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=30).
+
+**Tabletop reminders.** Gundam U01’s Federation Icon lets another allied Earth Federation unit within 4 hexes Move 2. Ball U05’s Attitude Control Vernier allows Move 2 after Ball rescues a Garrison. Zaku I U07’s Push Through costs 1 Energy for Move 1 followed by Push 2 on an adjacent enemy unit. Guntank U03’s Entrenched also prevents enemy movement effects while on or adjacent to an Objective. Hover on Ball, Rick Dom, both Zeong forms and Oggo ignores movement penalties from terrain. Let players confirm these positions and distances at the table.
+
+For scenario-specific Carrier setup see [squad building](#squad-building-and-board-guidance). Reinforcements, Last Shooting and Tactics that change attack costs are covered in the [Tactics review](DX01_TACTICS_REVIEW.md).
+
+## Repair Commands · Implemented
+
+Choose **Ability** on Ball (U05) or White Base (U06). Confirm the physical range and once-per-activation limit at the table. **Emergency Repairs** restores 1 HP per Garrison rescued by the acting player over the match, within Range 3. **Battlefield Assistance** restores 2 HP within 4 hexes. Both require another damaged, deployed ally and 1 Energy. The preview caps healing at printed HP. The repair and Energy payment save and undo together without a Timeline cost.
+
+New score entries identify rescue events explicitly. Older matches use the original two-point rescue entry with the unit’s slot and name. Garrison defeats, scenario goals and manual VP changes do not increase healing. See [Commands, p. 30](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=30) and [Repair, p. 55](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=55).
+
+## Defeat resolution
+
+**Carrier disablement is implemented.** Use **Unit Defeat** for a defeat resolved at the table. **Apply Damage** handles a lethal attack automatically. Both paths award the opponent the printed VP once, leave the Carrier in its Hangar at 0 HP, and remove its Timeline token. A disabled Carrier cannot act, redeploy or be targeted again. Undo restores the entire action, even after reopening the match.
+
+On the tabletop, leave the disabled Carrier in place. It still supports allied deployment and blocks movement and line of sight. It no longer contests Objectives.
+
+**Emergency Escape and Vengeful Echo are implemented.** When Zeong has at least 1 Energy, **Unit Defeat** and lethal **Apply Damage** offer Emergency Escape before awarding VP. Spending 1 Energy changes the existing card to Zeong Head at 3 HP. The Head keeps its place in the Timeline, remaining Energy, upgrades and unresolved statuses. Cancel leaves the decision open. Accepting defeat, or having no Energy, applies normal defeat to Zeong.
+
+The Head’s cannon includes +1 Accuracy in the editable field. One or more criticals add 2 damage once, unless Disarm blocks the effect. When the Head is defeated, score 9 VP once, advance the token 2 spaces and return the original 13 HP Zeong to Reserve. The Head cannot be selected separately in Mission Sortie.
+
+For ordinary units the [shared match model](../companion/match.py) awards VP, advances the token two spaces, restores HP and returns the unit to Reserve. The exceptions below are implemented.
+
+| Case | Required behavior | Test for acceptance |
+| --- | --- | --- |
+| White Base (U06) and Musai (U12) · Implemented | Award 15 VP for White Base or 12 VP for Musai and disable the Carrier. | Reload after defeat. Check that the disabled Carrier has no turn, cannot score a second defeat and still supports allied deployment. |
+| Zeong (U09) · Implemented | Offer Emergency Escape **before** defeat if 1 Energy is available. Spending it clears all damage and transforms the unit into the 3 HP Zeong Head (U09A). Keep the same roster identity, Timeline position, upgrades, statuses and remaining Energy. Award no defeat VP. Declining follows normal defeat. | At 1 Energy accept, undo, then decline. The two outcomes must differ in VP, form, Energy and Timeline position. |
+| Zeong Head (U09A) · Implemented | On defeat resolve Vengeful Echo and return the original Zeong to Reserve. The Head has no starting TL. Its own cannon costs 2 TL, has Range 3, Strength 4, Accuracy +1 and critical Damage +2. | Resume in Head form, verify its attack, then defeat it. Score 9 VP once and restore Zeong, not a second squad member. |
+| GM (U04) and Zaku I (U07) · Implemented | Basic Model automatically reduces the defeat penalty to one space. | Defeat one copy at Round 10. It moves to Round 1 of the next Phase. Other copies keep their positions. |
+| Guntank (U03) · Implemented | Fueled grants 1 Energy on each deployment from Reserve. | Deploy through the Hangar or Service Bay, then save again. Only a fresh deployment grants Energy. PA01-U03 is unaffected. |
+
+Sources include [defeat, pp. 29–30](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=29), [Carriers, pp. 44–46](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=44), [Transform, p. 57](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=57) and the cards above. Transformation by itself preserves damage and is not movement. Emergency Escape explicitly removes damage.
+
+## Separate supply, deployed components and hosted tokens
+
+**Keep the current return rule for the three published RWS.** [BIT Stave](../authoring/cards/Unit%20Cards/SVG/EX02-U01A.svg), [Corax](../authoring/cards/Unit%20Cards/SVG/EX02-U02A.svg) and [Iśvara B Type](../authoring/cards/Unit%20Cards/SVG/EX02-U03A.svg) each explicitly return to supply when their parent is defeated. Do not apply that exception to Space Mines. Under [pp. 43–44](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=43), deployed components generally stay in play when the owner falls. A component on another card survives defeat of the placing unit but returns to its source supply when its host falls, unless an explicit rule overrides this. Track owner, current location and host separately. Test owner defeat, host defeat, component destruction and undo independently.
+
+Zaku Minelayer (U10) starts with **six Space Mines**. Mine Cluster spends 1 Energy to place up to two in empty hexes within Range 3. Mine Pack Thrusters allows movement toward or away from a nearby allied mine and retrieval of allied mines on or adjacent to the unit. Start with a supply counter and placement/return controls. Confirm the separate mine rules before implementing detonation or damage. Ordinary components do not block movement or sight by default. An RWS specifically prevents ending movement in its hex.
+
+## Extend the attack flow
+
+[Attack timing and multi-target rolls, pp. 26–29](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=26) and [Responses, p. 31](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=31) are the basis for these changes.
+
+1. **Shared rolls are implemented.** Guntank PA01-U03 and DX01-U03 use the Quadruple Bop Missile pattern. Zeong DX01-U09 uses its Arm Mega Particle Cannon pattern. Include all eligible enemies in the pattern. Oggo DX01-U11 spends 1 Energy when declaring two targets with Saturated Fire. One declaration pays TL once. Ability modifiers affect the shared roll. Review each target’s terrain Accuracy, damage modifier, Shields and Fracture, then apply all results together. These area weapons add 1 damage on a critical. Oggo’s critical inflicts Disarm on targeted units. The tracker provides one generic Garrison target. See [pp. 25–29](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=25).
+
+   **Disarm interpretation.** The rules specify a shared roll and a reroll of hits, without an explicit example for different terrain modifiers during Disarm. Enter terrain before rolling for a Disarmed attacker. A die that hits any selected enemy is rerolled once for everyone. Accuracy locks after that reroll, and critical effects remain suppressed.
+2. **Record response use.** Multiple targets can create multiple triggers. Each unit or RWS may use each of its Before Attack Roll, After Attack Roll and After Combat Damage responses only once per attack. Let the player choose the trigger. Resolving Oggo’s Artillery Support for every trigger would overcount damage.
+3. **Conditional attack modifiers are implemented.** GM’s Beam Spray Gun gains +1 Accuracy. Gundam U01’s Hyper Bazooka gains +3 Strength against targets worth at least 9 VP. Musai gains +3 Strength against Carriers. Guntank’s Entrenched grants +2 Strength on or adjacent to an Objective. Zeong can spend 1 Energy for +2 Strength on its Arm Mega Particle Cannon once per attack. Confirm Entrenched for either Guntank weapon. The Low-Recoil Cannons also offer Long Range Assault for 1 Energy, adding 3 Range and ignoring line of sight for this activation. Check range and placement at the table. Undo restores the full cost of the attack.
+4. **Resolve dice changes and criticals in order.** Gundam’s Newtype Reflexes spends 1 Energy to set two dice to critical before Disarm. This differs from rerolling. The existing [die evaluator](../companion/attacks.py) already protects natural criticals from Accuracy changes. Critical effects normally fire once even if Shields absorb every hit. Critical damage is automatic for the Hyper Bazooka and both Carrier guns (+1 per critical up to +4), Zaku I and Rick Dom’s bazookas (+1 once), Wing Zero and Zeong Head. Disarm suppresses those bonuses. Newtype Reflexes is implemented for both DX01-U01 weapons. Select exactly two dice before resolving Disarm. The saved attack tracks the Energy payment and prevents reuse after rerolls or reopening. Other dice-setting abilities remain manual.
+5. **Direct damage is implemented.** Select Ability for Guncannon’s Reactive Fire, Rick Dom’s Tri-Star Assault, Oggo’s Artillery Support or Musai’s Call to Arms. Players verify timing and range. For Musai, the selected ally deals the damage and only enemy units qualify. Effects that can damage any enemy also offer deployed RWS and a Garrison. Judgement of Zeon uses the dealer’s printed trait and a four-hex confirmation for allies of either deployed Zeong form. Apply the bonus before Shields. Direct damage bypasses Fracture, attack rolls and weapon TL. Resolve triggers once per applicable attack at the table. See Core Rules v1.3, pp. 31, 36, 38–39, 47, 52 and 54–57.
+
+**DX01 status, Energy and upgrade effects are implemented.** Guncannon’s 240mm cannon, Guntank’s 120mm cannons, Zaku Minelayer’s Heat Hawk and Oggo’s machine gun inflict Disarm on a critical. Rick Dom’s Heat Saber and Zeong’s waist cannon inflict Slow. Gundam’s Beam Rifle applies Fracture after combat damage to a unit still in play. Guncannon’s Beam Rifle and Ball’s cannon grant the attacker 1 Energy once per critical-bearing attack. These effects survive complete Shield prevention, but a Disarmed attacker cannot trigger them.
+
+GM’s Beam Saber destroys one upgrade on a critical. Rick Dom’s Giant Bazooka destroys one after rolling, even on a miss, before Disarm. Select Strength, Speed, an active Shield or an inactive Shield when available. Remove the selected upgrade before Shield prevention. The tray reminds players about Push, including Guncannon’s separate after-roll Push 2.
+
+## Squad building and board guidance
+
+- **Printed numbers matter.** The existing duplicate check supports GM, Ball, Zaku I, Rick Dom and Oggo as Mass Produced. Different Gundam, Guncannon or Guntank printings can share a squad. Keep the signature title visible when distinguishing them. Mixed factions are generally legal. Signature Tactics require an allied matching title, and trait-restricted cards require a matching squad trait. A future deck builder should enforce one copy per Tactics card, nine cards for two Phases and three more for each additional Phase. See [pp. 41–43](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=41).
+- **Scenario-specific Carriers.** Add a scenario-controlled Carrier slot and deployment guidance. White Base occupies five hexes and Musai three. Deploy adjacent to the middle hex regardless of elevation. Track the leading and trailing hexes for movement. End on one elevation, clear of units, Garrisons and RWS. Carriers ignore movement penalties, do not engage and cannot be Pushed, Pulled or moved by abilities. Measure outgoing range and sight from the front, incoming to any occupied hex and terrain effects on the relevant hex. See [pp. 44–46](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=44).
+- **December clarifications.** Adjacent targets need no line-of-sight check. A higher adjacent unit cannot be Pulled. The updated names Zaku Minelayer and Quadruple Bop Missile match the catalog and attack data. These are useful reminders for future Battlefield guidance.
+
+## Release follow-up
+
+The Station launcher still references the November 6 rulebook in its development and packaged configurations and build script. Update those together before distributing the December reference. Android and Windows share the starting catalog, alternate form metadata and attack profiles. The Windows card viewer also links to the Head before transformation.

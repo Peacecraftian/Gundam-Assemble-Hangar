@@ -96,12 +96,19 @@ final class ConsoleForm {
         return spinner;
     }
 
+    private AlertDialog dialog;
+    void dismiss() { dialog.dismiss(); }
+
+    void enableSubmit(boolean enabled) {
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(enabled);
+    }
+
     interface Submit { boolean save(); }
     void show(String title, String submit, Submit onSubmit) {
         TextView error = label("");
         error.setTextColor(0xffffa090);
         error.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        AlertDialog dialog = ConsoleSkin.dialog(host).setTitle(title).setView(scroll)
+        dialog = ConsoleSkin.dialog(host).setTitle(title).setView(scroll)
                 .setNegativeButton("Cancel",null).setPositiveButton(submit,null).create();
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {

@@ -91,6 +91,7 @@ class TouchCardPreview(CardPreview):
         footer.pack(side='bottom', fill='x', pady=(4, 0))
         ttk.Button(footer, text='View Card', style=compact_style, command=app.view_card).pack(side='right')
         self.attack_button = ttk.Button(footer, text='Attack', style=compact_style, command=app.open_attack)
+        self.ability_button = ttk.Button(footer, text='Ability', style=compact_style, command=self.ability_damage)
         self.meters = tk.Canvas(footer, background=TRACK, width=1, height=22, highlightthickness=0)
         self.meters.pack(side='left', fill='x', expand=True, padx=(0, 5))
         self.meters.bind('<Configure>', self.draw_meters)
@@ -189,6 +190,13 @@ class TouchCardPreview(CardPreview):
         self.header.columnconfigure(0, minsize=title_width + 6)
         self.title.configure(text=fit_text(self.app.selected_unit().label, title_width, self.face))
 
+    def refresh_ability(self):
+        self.ability_button.state(['disabled'] if self.app.match.pending_attack else ['!disabled'])
+
+    def ability_damage(self):
+        from .ability_dialog import AbilityDialog
+        AbilityDialog(self.app)
+
     def acquire(self, key):
         unit_id = self.app.selected_id
         self.app.edit(lambda draft: cycle_upgrade(draft, unit_id, key), self.app.root)
@@ -199,7 +207,8 @@ class TouchCardPreview(CardPreview):
 
     def draw(self, _event=None):
         unit = self.app.selected_unit()
-        live = self.app.match.winner is None
+        live = self.app.match.winner is None and not unit.disabled
+        self.open_button.state(['disabled'] if unit.disabled else ['!disabled'])
         self.layout_header()
         for (key, delta), button in self.header_buttons.items():
             value = getattr(unit, key)
@@ -235,6 +244,12 @@ class TouchCardPreview(CardPreview):
             self.attack_button.pack(side='right', padx=(0, 4), before=self.meters)
         elif not profiles:
             self.attack_button.pack_forget()
+        if profiles:
+            self.refresh_ability()
+            if not self.ability_button.winfo_manager():
+                self.ability_button.pack(side='right', padx=(0, 4), before=self.meters)
+        else:
+            self.ability_button.pack_forget()
         if self.remote_readouts:
             # The responsive font can change the key height after initial layout.
             key_height = max(control.winfo_reqheight() for row in self.remote_readouts
@@ -294,7 +309,7 @@ class TouchCardPreview(CardPreview):
                                anchor='w', fill=INK, font=self.meta)
             x += 23 + bar_width + number_widths[index] + 8
         if state_width:
-            canvas.create_text(width - state_width + 5, height / 2, text='DEPLOYED' if unit.deployed else 'RESERVE',
+            canvas.create_text(width - state_width + 5, height / 2, text=unit.deployment_label.upper(),
                                fill='#D3C1AD', font=self.meta, anchor='w')
 
     def hover(self, event):
@@ -355,12 +370,12 @@ class TouchHangar(Hangar):
         canvas.create_text(left, y, text=slot, anchor='w', font=self.meter_face,
                            fill=INK if selected else MUTED, tags=(tag,))
         left += self.meter_face.measure(slot) + 5
-        state = ('DEPLOYED' if unit.deployed else 'RESERVE') if available >= 210 else ('DEP' if unit.deployed else 'RSV')
+        state = unit.deployment_label.upper() if available >= 210 else ('DIS' if unit.disabled else 'DEP' if unit.deployed else 'RSV')
         if available < 130:
-            state = 'D' if unit.deployed else 'R'
+            state = 'X' if unit.disabled else 'D' if unit.deployed else 'R'
         state_width = self.meter_face.measure(state) + 8
         canvas.create_text(right, y, text=state, anchor='e', font=self.meter_face,
-                           fill=INK if unit.deployed else MUTED, tags=(tag,))
+                           fill=AMBER if unit.disabled else INK if unit.deployed else MUTED, tags=(tag,))
         content_width = max(2, right - left - state_width)
         icon_size = 16 if content_width >= 190 else 12
         overflow = f'+{unit.energy - ENERGY_PIPS}' if unit.energy > ENERGY_PIPS else ''

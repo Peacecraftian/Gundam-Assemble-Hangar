@@ -52,9 +52,25 @@ The app autosaves edits and keeps the last 20 Undo entries across restarts. Star
 
 ## Attacks and actions
 
-Tap a weapon's stat strip or **Attack**, choose an enemy unit or Garrison, and enter applicable Strength and Accuracy modifiers. **Declare & Roll** pays the printed weapon TL before rolling. Select individual dice for **Reroll Selected**, then review and **Apply Damage**.
+Tap a weapon's stat strip or **Attack** and choose an enemy unit or Garrison. Check the dice pool before entering any extra modifiers. **Declare & Roll** pays the printed weapon TL before rolling. Select individual dice for **Reroll Selected**, then review and **Apply Damage**.
 
-The damage preview accounts for active Shields and Fracture. Resolve Disarm after other After Attack Roll abilities. Wing Zero's Zero System recognizes natural 7–10 as criticals, and its Twin Buster Rifle adds the appropriate critical damage bonus. Defeated units award VP, return to Reserve, advance 2 TL, recover HP, and clear statuses while keeping Energy and Upgrades.
+**DX01 attack bonuses** are included in the displayed pool or Accuracy field. Gundam’s Hyper Bazooka gets +3 Strength against targets worth 9 VP or more, Musai gets +3 against Carriers, and GM’s Beam Spray Gun gets +1 Accuracy. Switching targets or weapons updates the bonus.
+
+- **Guntank** asks whether it’s on or adjacent to an Objective. Choose **Yes** for +2 Strength on either weapon. Its Low-Recoil Cannons can also spend 1 Energy for Range 7 and ignore line of sight this activation.
+- **Zeong** can spend 1 Energy for +2 Strength on its Arm Mega Particle Cannon. This applies once to the whole roll, even with multiple targets.
+
+**Newtype Reflexes** is available after either DX01 Gundam attack roll. Select exactly two dice and tap **Newtype Reflexes · 1 Energy** to set them to criticals once per attack. If Disarm is pending, use Reflexes first. Disarm still rerolls every hit, including the changed dice, and blocks critical effects.
+
+**DX01 critical effects** apply once per attack, even when Shields block every hit. The tray shows automatic Disarm, Slow, Fracture and Energy gains. Gundam’s Beam Rifle applies Fracture after damage. Resolve any Push shown in the tray on the tabletop.
+
+When GM’s Beam Saber scores a critical, choose one of the target’s upgrades to destroy. Rick Dom’s Giant Bazooka requires that choice after rolling, even on a miss or before resolving Disarm. Removing an active Shield changes how much damage gets through. The tray skips the choice if the target has no upgrades.
+
+The damage preview includes printed critical damage bonuses, active Shields and Fracture. Resolve Disarm after other After Attack Roll abilities. Wing Zero's Zero System recognizes natural 7–10 as criticals, and its Twin Buster Rifle adds the appropriate critical damage bonus. Most defeated units award VP, return to Reserve, advance 2 TL, recover HP, and clear statuses while keeping Energy and Upgrades.
+
+- **GM and Zaku I** (DX01) advance only 1 TL on defeat through Basic Model.
+- **Guntank** (DX01) gains 1 Energy through Fueled each time it deploys from Reserve, including after defeat. The Hangar and Service Bay both apply it automatically. Blocked deployment leaves it in Reserve and grants only the usual Energize reward.
+- **Zeong** can spend 1 Energy before defeat to become Zeong Head at 3 HP. It keeps its Timeline position and gives up no VP. The Head’s cannon includes +1 Accuracy and adds 2 damage once on a critical. Defeating the Head awards 9 VP and returns Zeong to Reserve through Vengeful Echo.
+- **White Base and Musai** award 15 and 12 VP respectively. Remove their Timeline tokens and leave the disabled Carriers on the board as deployment points.
 
 Closing the tray preserves the declared attack and settled dice. Reopen **Attack** to resume. One **Undo** reverses the declaration and its results. Making a different match edit while the tray is closed ends the suspended attack with its TL paid.
 
@@ -70,7 +86,28 @@ Closing the tray preserves the declared attack and settled dice. Reopen **Attack
 
 ![Garrison Defeat animation above the highlighted Unit Card](docs/screenshots/garrison-defeat.png)
 
-Players judge range, line of sight, terrain, movement and other card effects at the table. Area attacks currently resolve against one target per attack dialog. Extra attacks and altered TL costs require manual bookkeeping. **Roll D10s** provides a free dice tray. Remote Weapon Systems have their own deployment, HP and defeat controls.
+### Repairing an ally
+
+Select a deployed **Ball** or **White Base** and tap **Ability**. Check the range on the table, choose a damaged ally and review the HP preview. **Apply Repair** spends 1 Energy without moving the Timeline token. Each Command is usable once per activation. Players track that limit at the table.
+
+- **Ball · Emergency Repairs** restores 1 HP per Garrison your side has rescued this match, within Range 3. Use **Garrison Rescue** to record each rescue. Manual VP edits do not count.
+- **White Base · Battlefield Assistance** restores 2 HP within 4 hexes.
+
+Repairs stop at printed HP. **Undo** restores the ally’s HP and the acting unit’s Energy together.
+
+### Damage from abilities
+
+Select the deployed unit using the ability and tap **Ability** beside **Attack**. Choose the printed effect or use **Other ability** to enter base damage. Check the trigger and distance on the tabletop. For **Artillery Support**, select every eligible enemy from the same attack before applying damage once. For **Call to Arms**, pick the ally dealing the damage first. Musai pays the Energy.
+
+**Judgement of Zeon** adds 1 damage automatically when Zeong or Zeong Head deals it. For another allied Zeon unit, confirm whether it’s within four hexes of the deployed Zeong. The preview applies the bonus before active Shields. Ability damage never triggers Fracture or consumes Disarm. **Undo** reverses the whole action, including any defeat and printed Energy cost.
+
+### Attacking several enemies
+
+Both Guntank printings support the **Quadruple Bop Missile** area attack. Zeong uses the **Arm Mega Particle Cannon**. Place the printed pattern on the table and tap every eligible enemy portrait in it. Ignore units and Garrisons when checking line of sight for the pattern. Oggo’s **Saturated Fire** spends 1 Energy when you declare a second target within Range 3.
+
+**Declare & Roll** pays the weapon TL once. Enter shared ability modifiers on the attack screen. After rerolls, review each target’s terrain Accuracy and damage adjustment. **Apply All** resolves the group together, including Shields, Fracture, defeat and Emergency Escape. One **Undo** reverses the whole attack.
+
+Players judge range, line of sight, terrain, movement and other card effects at the table. Extra attacks and altered TL costs require manual bookkeeping. **Roll D10s** provides a free dice tray. Remote Weapon Systems have their own deployment, HP and defeat controls.
 
 ![Detailed Unit Card with Deploy RWS, Attack and Close controls](docs/screenshots/remote-weapons.png)
 

@@ -1,13 +1,20 @@
 import json
 from dataclasses import asdict, dataclass, field
 
-from .catalog import ROUNDS, Card
+from .catalog import ROUNDS, Card, UnitForm
+from .attacks import MAX_DICE, critical_bonus, critical_threshold, die_result, roll_effect
+
+
+ZEONG = "DX01-U09"
+ZEONG_HEAD = "DX01-U09A"
 
 
 STATUS_EFFECTS = ("Disarm", "Fracture", "Slow")
 COUNTED_UPGRADES = ("speed", "strength")
 UPGRADES = ("shield_active", "shield_spent", *COUNTED_UPGRADES)
 SHIELD_SLOTS = 5
+UPGRADE_LABELS = {"strength": "Strength", "speed": "Speed",
+                  "shield_active": "Active Shield", "shield_spent": "Inactive Shield"}
 SHIELD_STATES = ("empty", "active", "spent")
 UNIT_DEFEAT = "Unit defeat"
 GARRISON_DEFEAT = "Garrison defeat"
@@ -58,6 +65,7 @@ def cycle_upgrade(match, unit_id, key):
     if match.winner is not None:
         return
     unit = match.unit(unit_id)
+    unit.require_enabled()
     if key != 'shields':
         setattr(unit, key, 0 if getattr(unit, key) >= 8 else getattr(unit, key) + 1)
         return
@@ -85,6 +93,18 @@ class CombatDamage:
     damage: int
 
 
+@dataclass(frozen=True)
+class TargetResult:
+    target_id: int
+    hits: int
+    accuracy: int
+    damage: CombatDamage
+    lethal: bool
+    can_escape: bool
+    disarm: bool
+    summary: str
+
+
 def combat_damage(hits, modifier, shields, fractured=False, weapon_bonus=0):
     # Reuse the original public input validation; the Fracture bonus is an effect,
     # not extra hits or part of the manually entered modifier's -99..99 limit.
@@ -94,6 +114,11 @@ def combat_damage(hits, modifier, shields, fractured=False, weapon_bonus=0):
     blocked = min(incoming + bonus, int(shields))
     return CombatDamage(incoming, bonus, blocked, incoming + bonus - blocked)
 
+
+
+def preview_damage(target, hits, modifier, weapon_bonus=0, destroy=""):
+    shields = target.shield_active - int(destroy == "shield_active")
+    return combat_damage(hits, modifier, shields, "Fracture" in target.statuses, weapon_bonus)
 
 
 @dataclass
@@ -116,6 +141,62 @@ class Unit:
     note: str = ""
     shield_slots: list[str] | None = None
     remote_weapon_hp: dict[str, int] = field(default_factory=dict)
+    # Disabled Carriers remain deployed on the board (Core Rules v1.3, p. 46).
+    disabled: bool = False
+    # Snapshot the actual starting card, including its printed stats, across a transformation.
+    original_card: Card | None = None
+
+    @property
+    def can_escape(self):
+        return self.operational and self.card.number == ZEONG and self.energy >= 1
+
+    @property
+    def is_zeong_head(self):
+        return self.card.number == ZEONG_HEAD
+
+    def validate_escape(self, form):
+        if not (self.can_escape and isinstance(form, UnitForm)
+                and form.number == ZEONG_HEAD and form.parent == self.card.number):
+            raise ValueError("Emergency Escape requires a deployed Zeong with 1 Energy.")
+
+    @property
+    def operational(self):
+        return self.deployed and not self.disabled
+
+    @property
+    def deployment_label(self):
+        return "Disabled" if self.disabled else "Deployed" if self.deployed else "Reserve"
+
+    @property
+    def fueled(self):
+        return self.card.number == "DX01-U03"
+
+    def deploy(self):
+        self.require_enabled()
+        if not self.deployed and self.fueled:
+            self.energy += 1
+        self.deployed = True
+
+    @property
+    def defeat_penalty(self):
+        if self.card.is_carrier:
+            return 0
+        return 1 if self.card.number in ("DX01-U04", "DX01-U07") else 2
+
+    @property
+    def defeat_summary(self):
+        if self.can_escape:
+            return "Emergency Escape available · 1 Energy or normal defeat"
+        if self.is_zeong_head:
+            return f"Vengeful Echo · +{self.card.vp} VP · Zeong to Reserve / TL +{self.defeat_penalty}"
+        if self.card.is_carrier:
+            return f"DISABLED · +{self.card.vp} VP · Remove Timeline token"
+        rule = "Basic Model · " if self.defeat_penalty == 1 else ""
+        return f"DEFEAT · +{self.card.vp} VP · Reserve / {rule}TL +{self.defeat_penalty} / HP restored"
+
+    def require_enabled(self):
+        if self.disabled:
+            raise ValueError("This Carrier is disabled for the rest of the match.")
 
     @property
     def label(self):
@@ -140,6 +221,7 @@ class ScoreEntry:
     phase: int
     points: int
     reason: str
+    rescue: bool = False
 
 
 @dataclass
@@ -187,6 +269,10 @@ class Match:
         if self.scenario_id is None:
             del payload["scenario_id"]
         for unit in payload["units"]:
+            if unit["original_card"] is None:
+                del unit["original_card"]
+            if not unit["disabled"]:
+                del unit["disabled"]
             if unit["shield_slots"] is None:
                 del unit["shield_slots"]
             if not unit["remote_weapon_hp"]:
@@ -198,16 +284,31 @@ class Match:
     @classmethod
     def from_json(cls, payload):
         data = json.loads(payload)
-        units = [Unit(**{**unit, "card": Card(**unit["card"])}) for unit in data.pop("units")]
-        scores = [ScoreEntry(**score) for score in data.pop("scores")]
+        units = []
+        for record in data.pop("units"):
+            record["card"] = Card(**record["card"])
+            if record.get("original_card"):
+                record["original_card"] = Card(**record["original_card"])
+            units.append(Unit(**record))
+        scores = []
+        for score in data.pop("scores"):
+            # Earlier releases recorded a rescue as "Garrison rescue · #slot Name [· note]".
+            if "rescue" not in score:
+                score["rescue"] = (score["points"] == GARRISON_POINTS
+                                   and score["reason"].startswith(f"{GARRISON_RESCUE} · #"))
+            scores.append(ScoreEntry(**score))
         return cls(**data, units=units, scores=scores)
 
     def unit(self, unit_id):
         return next(unit for unit in self.units if unit.id == unit_id)
 
+    @property
+    def timeline_units(self):
+        return [unit for unit in self.units if not unit.disabled]
+
     def tokens(self, player, phase, round_number):
         return sorted(
-            (unit for unit in self.units if (unit.player, unit.phase, unit.round) == (player, phase, round_number)),
+            (unit for unit in self.timeline_units if (unit.player, unit.phase, unit.round) == (player, phase, round_number)),
             key=lambda unit: unit.stack,
         )
 
@@ -227,6 +328,7 @@ class Match:
         phase = whole_number(phase, "Scheduled Phase", 1)
         round_number = whole_number(round_number, "Scheduled round", 1, ROUNDS)
         unit = self.unit(unit_id)
+        unit.require_enabled()
         if position is None and (unit.phase, unit.round) == (phase, round_number):
             return
         destination = [token for token in self.tokens(unit.player, phase, round_number) if token.id != unit_id]
@@ -240,6 +342,7 @@ class Match:
     def edit_unit(self, unit_id, *, hp, energy, deployed, statuses, note, upgrades,
                   shield_slots=None, keep_extra_shields=True):
         unit = self.unit(unit_id)
+        unit.require_enabled()
         hp = whole_number(hp, "HP", 0, unit.card.hp)
         energy = whole_number(energy, "Energy", 0)
         keys = UPGRADES if shield_slots is None else COUNTED_UPGRADES
@@ -257,8 +360,11 @@ class Match:
                 unit.shield_slots = list(shield_slots)
         if not deployed and set(statuses) - set(unit.statuses):
             raise ValueError('A unit in Reserve cannot gain a status effect.')
-        unit.hp, unit.energy, unit.deployed = hp, energy, deployed
-        if not deployed:
+        unit.hp, unit.energy = hp, energy
+        if deployed:
+            unit.deploy()
+        else:
+            unit.deployed = False
             unit.remote_weapon_hp.clear()
         unit.statuses = [status for status in STATUS_EFFECTS if status in statuses]
         unit.note = note.strip()
@@ -274,7 +380,7 @@ class Match:
 
     def deploy_unit(self, unit_id):
         if self.winner is None:
-            self.unit(unit_id).deployed = True
+            self.unit(unit_id).deploy()
 
     def deploy_remote_weapon(self, unit_id, weapon):
         unit = self._remote_weapon_parent(unit_id, weapon)
@@ -344,36 +450,194 @@ class Match:
         attacker.statuses.remove('Disarm')
 
     def attack_target(self, target_id):
-        return GARRISON if target_id == GARRISON.id else self.unit(target_id)
+        if target_id == GARRISON.id:
+            return GARRISON
+        target = self.unit(target_id)
+        target.require_enabled()
+        return target
 
-    def declare_attack(self, attacker_id, target_id, weapon, count, accuracy):
-        if self.pending_attack:
-            raise ValueError("Resume the declared attack or Undo it first.")
-        actor, target = self.unit(attacker_id), self.attack_target(target_id)
-        self._require_deployed_action(actor)
+    def _enemy(self, actor, target_id):
+        if type(target_id) is not int:
+            raise ValueError("Choose an enemy target.")
+        try:
+            target = self.attack_target(target_id)
+        except StopIteration:
+            raise ValueError("Choose a target from this match.") from None
         if target is not GARRISON:
             self._require_deployed_action(target)
             if actor.player == target.player:
                 raise ValueError("Choose an enemy target.")
-        count = whole_number(count, "Dice count", 0, 60)
+        return target
+
+    def declare_attack(self, attacker_id, target_id, weapon, count, accuracy, *, terrain=None,
+                       entrenched=False, spend=False):
+        """Count includes upgrades and manual adjustments, before conditional Strength.
+        Accuracy is the editable total including the printed weapon modifier.
+        """
+        if self.pending_attack:
+            raise ValueError("Resume the declared attack or Undo it first.")
+        actor = self.unit(attacker_id)
+        self._require_deployed_action(actor)
+        ids = list(target_id) if isinstance(target_id, (tuple, list)) else [target_id]
+        if not 1 <= len(ids) <= weapon.target_limit:
+            raise ValueError(f"Choose between 1 and {weapon.target_limit} targets for this weapon.")
+        targets = [self._enemy(actor, uid) for uid in ids]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Each enemy can only be targeted once.")
+        bonus = weapon.modifiers(targets, entrenched=entrenched, spend=spend)
+        if actor.energy < bonus.energy:
+            if weapon.target_mode == "saturated":
+                raise ValueError("Saturated Fire requires 1 Energy for the additional target.")
+            raise ValueError("This attack option requires 1 Energy.")
+        terrain = [0] * len(ids) if terrain is None else terrain
+        if len(terrain) != len(ids):
+            raise ValueError("Check terrain Accuracy for each target.")
+        terrain = [whole_number(n, "Terrain Accuracy", -99, 99) for n in terrain]
+        count = whole_number(whole_number(count, "Dice count") + bonus.strength, "Dice count", 0, MAX_DICE)
         accuracy = whole_number(accuracy, "Accuracy", -99, 99)
+        if len(ids) == 1:
+            accuracy = whole_number(accuracy + terrain[0], "Accuracy", -99, 99)
         self._advance_token(actor, weapon.timeline)
-        self.pending_attack = dict(attacker=actor.id, target=target.id, weapon=weapon.name,
+        actor.energy -= bonus.energy
+        # Keep the primary target key for older single-target saves and tray launchers.
+        self.pending_attack = dict(attacker=actor.id, target=ids[0], weapon=weapon.name,
                                    count=count, accuracy=accuracy, values=None,
                                    disarmed="Disarm" in actor.statuses, finalized=False)
+        if len(ids) > 1:
+            self.pending_attack.update(targets=ids, terrain=terrain)
 
-    def save_attack_roll(self, values, accuracy, *, resolve_disarm=False):
+    def attack_effect(self):
+        p = self.pending_attack
+        return roll_effect(self.unit(p["attacker"]).card.number if p else None, p)
+
+    def destroy_choices(self):
+        p = self.pending_attack
+        if not p or not p["target"] or p.get("destroyed_upgrade") or not self.attack_effect().destroy:
+            return {}
+        target = self.unit(p["target"])
+        return {key: f"{label} ×{getattr(target, key)}" for key, label in UPGRADE_LABELS.items()
+                if getattr(target, key) > 0}
+
+    def _validate_destroy(self, key):
+        choices = self.destroy_choices()
+        if (key or choices) and key not in choices:
+            raise ValueError("Choose one of the target’s upgrades to destroy.")
+
+    @staticmethod
+    def _destroy_upgrade(target, key):
+        if key in ("shield_active", "shield_spent"):
+            state = key.removeprefix("shield_")
+            slots = list(target.shields)
+            # Remove overflow first, keeping the five visible slots in place.
+            if slots.count(state) == getattr(target, key):
+                slots[len(slots) - 1 - slots[::-1].index(state)] = "empty"
+            target.shield_slots = slots
+        setattr(target, key, getattr(target, key) - 1)
+
+    def save_attack_roll(self, values, accuracy, *, resolve_disarm=False, destroy=""):
         attack = self.pending_attack
         if not attack or attack["finalized"] or len(values) != attack["count"]:
             raise ValueError("This roll does not match the declared attack.")
         values = [whole_number(v, "Die", 1, 10) for v in values]
         accuracy = whole_number(accuracy, "Accuracy", -99, 99)
         if resolve_disarm:
+            # Rick Dom destroys an upgrade after rolling, before the mandatory reroll.
+            self._validate_destroy(destroy)
             self.consume_disarm(attack["attacker"])
+            if destroy:
+                self._destroy_upgrade(self.unit(attack["target"]), destroy)
+                attack["destroyed_upgrade"] = destroy
         attack.update(values=values, accuracy=accuracy, finalized=resolve_disarm)
         self._attack_continuation = True
 
-    def resolve_attack(self, attacker_id, target_id, hits, *, timeline_cost=0, modifier=0, note="", weapon_bonus=0):
+    def offers_newtype_reflexes(self):
+        """The tray can offer this response once, even if Disarm is pending."""
+        attack = self.pending_attack
+        if (not attack or attack["finalized"] or attack.get("reflexes_used")
+                or attack["count"] < 2):
+            return False
+        actor = self.unit(attack["attacker"])
+        return actor.card.number == "DX01-U01" and actor.operational and actor.energy >= 1
+
+    def use_newtype_reflexes(self, indices, accuracy):
+        attack = self.pending_attack
+        if not self.offers_newtype_reflexes() or attack["values"] is None:
+            raise ValueError("Newtype Reflexes requires a settled Gundam roll and 1 Energy before Disarm.")
+        values = attack["values"].copy()
+        if (not isinstance(indices, (list, tuple)) or len(indices) != 2
+                or any(type(i) is not int or not 0 <= i < len(values) for i in indices)
+                or indices[0] == indices[1]):
+            raise ValueError("Select exactly two different dice for Newtype Reflexes.")
+        actor = self.unit(attack["attacker"])
+        for i in indices:
+            # Use the lowest critical face and preserve an existing 10.
+            values[i] = max(values[i], critical_threshold(actor.card.number))
+        self.save_attack_roll(values, accuracy)
+        attack["reflexes_used"] = True
+        actor.energy -= 1
+
+    def preview_targets(self, weapon, accuracy, terrain, modifiers):
+        """Evaluate every enemy against the same settled dice and pre-damage board."""
+        p = self.pending_attack
+        if not p or not p.get("targets") or p["values"] is None or p["weapon"] != weapon.name:
+            raise ValueError("Resume a multi-target attack and finish the roll first.")
+        ids = p["targets"]
+        actor = self.unit(p["attacker"])
+        self._require_deployed_action(actor)
+        if p["disarmed"] and not p["finalized"]:
+            raise ValueError("Resolve Disarm first.")
+        if len(terrain) != len(ids) or len(modifiers) != len(ids):
+            raise ValueError("Every target needs a terrain and damage adjustment.")
+        accuracy = whole_number(accuracy, "Accuracy", -99, 99)
+        terrain = [whole_number(n, "Terrain Accuracy", -99, 99) for n in terrain]
+        if p["finalized"] and (accuracy != p["accuracy"] or terrain != p["terrain"]):
+            raise ValueError("Accuracy is locked after Disarm.")
+        number, values = actor.card.number, p["values"]
+        bonus = critical_bonus(number, weapon, values, p["disarmed"])
+        disarm = self.attack_effect().status == "Disarm"
+        rows = []
+        for uid, offset, modifier in zip(ids, terrain, modifiers):
+            target = self._enemy(actor, uid)
+            effective = accuracy + offset
+            hits = sum(die_result(face, effective, number) != "miss" for face in values)
+            result = combat_damage(hits, modifier, target.shield_active, "Fracture" in target.statuses, bonus)
+            lethal = 0 < result.damage and result.damage >= target.hp
+            inflict = disarm and target is not GARRISON
+            summary = f"{hits} {'hit' if hits == 1 else 'hits'} · ACC {effective:+d}"
+            if bonus:
+                summary += f" · Critical +{bonus}"
+            if inflict:
+                summary += " · Disarm"
+            if result.fracture_bonus:
+                summary += " · Fracture +3"
+            summary += f" · Shields −{result.blocked} · {result.damage} damage"
+            if lethal:
+                summary += " · " + ("Remove Garrison · +2 VP" if target is GARRISON else target.defeat_summary)
+            else:
+                summary += f" · {target.hp - result.damage} HP left"
+            rows.append(TargetResult(uid, hits, effective, result, lethal,
+                                     lethal and target is not GARRISON and target.can_escape, inflict, summary))
+        return rows
+
+    def resolve_targets(self, weapon, accuracy, terrain, modifiers, *, escape_form=None):
+        rows = self.preview_targets(weapon, accuracy, terrain, modifiers)
+        actor = self.unit(self.pending_attack["attacker"])
+        if escape_form is not None:
+            escape = next((row for row in rows if row.can_escape), None)
+            if escape is None:
+                raise ValueError("Emergency Escape is unavailable.")
+            self.unit(escape.target_id).validate_escape(escape_form)
+        # All choices are validated before the first mutation. No target pays weapon TL.
+        self.pending_attack = None
+        self._attack_continuation = True
+        for row in rows:
+            self._apply_damage(actor, self.attack_target(row.target_id), row.damage, self.phase,
+                               f"{actor.label} / {weapon.name}", escape_form if row.can_escape else None,
+                               "Disarm" if row.disarm else "")
+        return rows
+
+    def resolve_attack(self, attacker_id, target_id, hits, *, timeline_cost=0, modifier=0, note="", weapon_bonus=0,
+                       escape_form=None, destroy=""):
         """Apply one finalized weapon roll, including defeat, as one saved edit.
 
         Weapon/ability damage adjustments are adjudicated at the table before
@@ -391,32 +655,53 @@ class Match:
         if 'Disarm' in attacker.statuses:
             raise ValueError('Resolve Disarm before applying this attack.')
         phase = whole_number(self.phase, "Scoring Phase", 1, self.phases)
-        result = combat_damage(hits, modifier, target.shield_active, 'Fracture' in target.statuses, weapon_bonus)
+        self._validate_destroy(destroy)
+        result = preview_damage(target, hits, modifier, weapon_bonus, destroy)
+        lethal = result.damage > 0 and result.damage >= target.hp
+        if escape_form is not None:
+            if not lethal or target is GARRISON:
+                raise ValueError("Emergency Escape is only available before a lethal defeat.")
+            target.validate_escape(escape_form)
         cost = whole_number(timeline_cost, "Weapon TL cost", 0)
+        effect = self.attack_effect()
         if self.pending_attack:
+            if self.pending_attack.get("targets"):
+                raise ValueError("Resolve all declared targets together.")
             if (attacker_id, target_id) != (self.pending_attack['attacker'], self.pending_attack['target']):
                 raise ValueError("The declared attacker and target must match.")
             self.pending_attack = None
             self._attack_continuation = True
         else:
             self._advance_token(attacker, cost)
+        if destroy:
+            self._destroy_upgrade(target, destroy)
+        if effect.gain_energy:
+            attacker.energy += 1
+        return self._apply_damage(attacker, target, result, phase, note, escape_form, effect.status)
+
+    def _apply_damage(self, attacker, target, result, phase, note, escape_form, status):
         if target is GARRISON:
             if result.damage:
-                self.record_garrison(attacker_id, phase, GARRISON_DEFEAT, note=note)
+                self.record_garrison(attacker.id, phase, GARRISON_DEFEAT, note=note)
             return bool(result.damage)
+        if status and status != "Fracture":
+            self.adjust_unit_counter(target.id, status, 1)
         blocked, damage = result.blocked, result.damage
         for _ in range(blocked):
             self.adjust_shields(target, -1)
         if result.fracture_bonus:
             target.statuses.remove('Fracture')
-        defeated = damage > 0 and damage >= target.hp
-        if defeated:
-            self.defeat_unit(target_id, phase, note=note)
-        elif damage:
+        if damage > 0 and damage >= target.hp:
+            defeated = self.defeat_unit(target.id, phase, note=note, escape_form=escape_form)
+        else:
             target.hp -= damage
+            defeated = False
+        # A new Fracture cannot amplify this attack. Escape keeps the unit in play.
+        if status == "Fracture" and target.operational:
+            self.adjust_unit_counter(target.id, status, 1)
         return defeated
 
-    def defeat_unit(self, unit_id, scoring_phase, *, note="", defeated_weapons=()):
+    def defeat_unit(self, unit_id, scoring_phase, *, note="", defeated_weapons=(), escape_form=None):
         unit = self.unit(unit_id)
         defeated_weapons = tuple(defeated_weapons)
         numbers = {weapon.number for weapon in defeated_weapons}
@@ -424,13 +709,36 @@ class Match:
             raise ValueError("Each defeated Remote Weapon System can only be recorded once.")
         if numbers - unit.remote_weapon_hp.keys() or any(weapon.parent != unit.card.number for weapon in defeated_weapons):
             raise ValueError("Choose a deployed Remote Weapon System belonging to the defeated unit.")
-        self._score_and_advance(unit, 1 - unit.player, scoring_phase, unit.card.vp, UNIT_DEFEAT, note)
+        if escape_form is not None:
+            self._require_deployed_action(unit)
+            unit.validate_escape(escape_form)
+            unit.original_card = unit.card
+            unit.card = Card(escape_form.number, escape_form.name, escape_form.title, escape_form.hp,
+                             escape_form.vp, None, escape_form.image)
+            unit.energy -= 1
+            unit.hp = unit.card.hp
+            return False
+
+        carrier = unit.card.is_carrier
+        self._score_and_advance(unit, 1 - unit.player, scoring_phase, unit.card.vp, UNIT_DEFEAT, note,
+                                cost=unit.defeat_penalty)
         for weapon in defeated_weapons:
             self._return_defeated_remote_weapon(unit, weapon, scoring_phase)
-        unit.deployed = False
-        unit.hp = unit.card.hp
         unit.statuses.clear()
         unit.remote_weapon_hp.clear()
+        if carrier:
+            unit.hp = 0
+            unit.disabled = True
+            # Keep the roster identity and board presence, but close the gap in its stack.
+            for rank, token in enumerate(self.tokens(unit.player, unit.phase, unit.round)):
+                token.stack = rank
+        else:
+            unit.deployed = False
+            if unit.is_zeong_head:
+                # Vengeful Echo follows the Head's defeat, after its VP and TL have resolved.
+                unit.card, unit.original_card = unit.original_card, None
+            unit.hp = unit.card.hp
+        return True
 
     def record_garrison(self, unit_id, scoring_phase, reason, *, note="", unpaid_tl=0):
         if reason not in (GARRISON_DEFEAT, GARRISON_RESCUE):
@@ -442,15 +750,21 @@ class Match:
     def _score_and_advance(self, unit, player, scoring_phase, points, reason, note, cost=2):
         self._require_deployed_action(unit)
         scoring_phase = whole_number(scoring_phase, "Scoring Phase", 1, self.phases)
+        rescue = reason == GARRISON_RESCUE
         reason = f"{reason} · {unit.label}"
         if note := note.strip():
             reason += f" · {note}"
-        self._advance_token(unit, cost)
-        self.scores.append(ScoreEntry(player, scoring_phase, points, reason))
+        if cost:
+            self._advance_token(unit, cost)
+        self.scores.append(ScoreEntry(player, scoring_phase, points, reason, rescue=rescue))
+
+    def rescue_count(self, player):
+        return sum(s.rescue for s in self.scores if s.player == player)
 
     def _require_deployed_action(self, unit):
         if self.winner is not None:
             raise ValueError("The match is already complete.")
+        unit.require_enabled()
         if not unit.deployed:
             raise ValueError("Select a deployed unit. This unit is in Reserve.")
 
@@ -462,6 +776,7 @@ class Match:
         if self.winner is not None:
             return
         unit = self.unit(unit_id)
+        unit.require_enabled()
         if counter == "shields":
             self.adjust_shields(unit, delta)
         elif counter in STATUS_EFFECTS:

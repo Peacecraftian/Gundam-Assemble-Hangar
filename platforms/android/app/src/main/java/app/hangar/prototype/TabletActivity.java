@@ -60,7 +60,7 @@ public final class TabletActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        for (String file : new String[]{"catalog.json", "scenarios.json", "attacks.json", "remote_weapons.json"})
+        for (String file : new String[]{"catalog.json", "unit_forms.json", "scenarios.json", "attacks.json", "remote_weapons.json"})
         try (InputStream in = getAssets().open(file);
              OutputStream out = openFileOutput(file, MODE_PRIVATE)) {
             byte[] bytes = new byte[8192];
@@ -246,7 +246,10 @@ public final class TabletActivity extends Activity {
         if(!wide)display.addView(hangars.selectedMeters(),-1,dp(26));
         LinearLayout actions=actionRow(display);actions.setGravity(Gravity.CENTER_VERTICAL);
         if(wide)actions.addView(hangars.selectedMeters(),new LinearLayout.LayoutParams(0,dp(42),1));
-        deploy=button(actions,"Deploy",this::deploySelected);
+        deploy=button(actions,"Deploy",()->{
+            if (unit().get("deployed").toBoolean()) AbilityForm.open(this);
+            else deploySelected();
+        });
         attack=button(actions,"Attack",()->combat.attack(0));
         squadHasRemoteSystems = false;
         for (PyObject member : units()) {
@@ -391,7 +394,8 @@ public final class TabletActivity extends Activity {
         if (!active() || unit().get("deployed").toBoolean()) return;
         final int actor=selected;
         ConsoleSkin.dialog(this).setTitle("Deploy "+unit().get("label"))
-                .setMessage("If both deployment and an Advance to a legal hex are blocked, Energize and remain in Reserve.")
+                .setMessage((unit().get("fueled").toBoolean() ? "Fueled · Deploy to gain 1 Energy.\n\n" : "")
+                        +"If both deployment and an Advance to a legal hex are blocked, Energize and remain in Reserve.")
                 .setNegativeButton("Cancel",null)
                 .setNeutralButton("Blocked · Energize",(d,w)->save("blocked_deployment",actor))
                 .setPositiveButton("Deploy",(d,w)->{if(save("deploy",actor)) deploymentEffect();}).show();
@@ -409,11 +413,13 @@ public final class TabletActivity extends Activity {
         int eligibleSide=command==Command.UNIT_DEFEAT ? 1-side : side;
         for (PyObject unit : units()) {
             int id = unit.get("id").toInt();
-            if (unit.get("player").toInt()==eligibleSide && unit.get("deployed").toBoolean()) {
+            if (unit.get("player").toInt()==eligibleSide && unit.get("operational").toBoolean()) {
                 ids.add(id);
                 choices.add(unit);
                 String name=playerName(unit.get("player").toInt())+" · "+unit.get("label");
-                labels.add(name); systems.add(null);
+                String penalty=command==Command.UNIT_DEFEAT && unit.get("defeat_penalty").toInt()==1
+                        ? " · Basic Model · TL +1" : "";
+                labels.add(name+penalty); systems.add(null);
                 if (command==Command.UNIT_DEFEAT) for (PyObject w:read("systems",id).asList()) {
                     String number=w.get("number").toString();
                     if (unit.get("remote_weapon_hp").asMap().containsKey(PyObject.fromJava(number))) {
@@ -436,6 +442,14 @@ public final class TabletActivity extends Activity {
                     }
                     if (command == Command.UNIT_DEFEAT && !session.callAttr("unit",id).get("remote_weapon_hp").asMap().isEmpty()) {
                         menus.defeatWithSystems(id);
+                        return;
+                    }
+                    if (command==Command.UNIT_DEFEAT && choices.get(row).get("can_escape").toBoolean()) {
+                        askEscape(id, escape -> {
+                            if (!save(command.method,id,"[]",escape)) return;
+                            if (escape) escaped(id);
+                            else unitDefeated(id);
+                        });
                         return;
                     }
                     if (command==Command.DEFEAT) {
@@ -470,6 +484,19 @@ public final class TabletActivity extends Activity {
     void goalEffect(int side, int points) {
         String body = "<img src='VICTORY-STANDARD.webp' alt=''><strong class='garrison-notice'>SCENARIO GOAL<small>PLAYER "+(side+1)+" · +" + points + " VP</small></strong>";
         overlay("Victory Standard", side, 3100, "<link rel='stylesheet' href='action-effect.css'><body style='--accent:#f6d56c;--duration:2s'>" + body, null, EffectPlacement.FOOTER);
+    }
+    interface EscapeChoice { void choose(boolean spend); }
+    void askEscape(int id, EscapeChoice choice) {
+        PyObject target=read("unit",id);
+        ConsoleSkin.dialog(this).setTitle("Emergency Escape · "+target.get("label"))
+                .setMessage("Spend 1 Energy to become Zeong Head at 3 HP. Keep the same Timeline position, upgrades and statuses. No VP awarded.\n\nAccept defeat to return Zeong to Reserve, advance 2 spaces and award 9 VP.")
+                .setNeutralButton("Cancel",null)
+                .setNegativeButton("Accept defeat",(d,w)->choice.choose(false))
+                .setPositiveButton("Spend 1 Energy",(d,w)->choice.choose(true)).show();
+    }
+    void escaped(int id) {
+        select(id);
+        android.widget.Toast.makeText(this,"Emergency Escape · Zeong Head · No VP awarded",android.widget.Toast.LENGTH_LONG).show();
     }
     void unitDefeated(int id) {
         select(id);
@@ -554,7 +581,7 @@ public final class TabletActivity extends Activity {
         }
         if(last<phases)leds.append("…");
         phaseLights.setText(leds);phaseLights.setContentDescription("Phase "+phase+" of "+phases);
-        timeline.showUnits(units(),phase,match.get("round").toInt());
+        timeline.showUnits(match.get("timeline_units").asList(),phase,match.get("round").toInt());
         timeline.highlight(selected);
     }
 
@@ -598,14 +625,15 @@ public final class TabletActivity extends Activity {
         PyObject details = unit.get("card");
         String name = details.get("name").toString();
         boolean deployed = unit.get("deployed").toBoolean();
-        deploy.setText(deployed ? "Deployed" : "Deploy");
+        boolean enabled = !unit.get("disabled").toBoolean();
+        deploy.setText(enabled ? (deployed ? "Ability" : "Deploy") : "Disabled");
         boolean live = active();
-        deploy.setEnabled(live && !deployed);
-        timeline.updateScheduleLink(live,unit.get("label").toString());
+        deploy.setEnabled(live && enabled && (!deployed || match().get("pending_attack")==null));
+        timeline.updateScheduleLink(live && enabled,unit.get("label").toString());
         previous.setEnabled(live && match().callAttr("adjacent_cursor",-1)!=null);
         next.setEnabled(live && match().callAttr("adjacent_cursor",1)!=null);
-        service.setEnabled(true);
-        java.util.List<PyObject> weapons=live && deployed?read("attacks",selected).asList():java.util.Collections.emptyList();
+        service.setEnabled(enabled);
+        java.util.List<PyObject> weapons=live && enabled && deployed?read("attacks",selected).asList():java.util.Collections.emptyList();
         card.setWeapons(weapons);
         weaponHint.setVisibility(weapons.isEmpty() ? View.INVISIBLE : View.VISIBLE);
         attack.setEnabled(!weapons.isEmpty());
@@ -615,7 +643,7 @@ public final class TabletActivity extends Activity {
         } else {
             remote.setVisibility(View.GONE);
         }
-        remote.setEnabled(live && deployed);
+        remote.setEnabled(live && enabled && deployed);
         remote.setText(menus.remoteLabel());
         for(Button b:goals) b.setEnabled(live);
         finishMatch.setEnabled(live);
@@ -626,15 +654,16 @@ public final class TabletActivity extends Activity {
         matchMenu.setSingleLine();matchMenu.setEllipsize(android.text.TextUtils.TruncateAt.END);
         matchMenu.setText(live?String.format(java.util.Locale.ROOT,"Round %02d",match().get("round").toInt()):clockLabel);
         boolean[] deployedSide={false,false};
-        for(PyObject actor:units()) if(actor.get("deployed").toBoolean()) deployedSide[actor.get("player").toInt()]=true;
+        for(PyObject actor:units()) if(actor.get("operational").toBoolean()) deployedSide[actor.get("player").toInt()]=true;
         for(Button b:unitActions) b.setEnabled(live && deployedSide[(Integer)b.getTag()]);
         title.setText(unit.get("label").toString());
         title.setTextColor(session.callAttr("unit", selected).get("player").toInt() == 0 ? 0xff77d6c1 : 0xffff9b88);
         int health=unit.get("hp").toInt(),en=unit.get("energy").toInt();
-        vitalSteps[0].setEnabled(live && health>0);vitalSteps[1].setEnabled(live && health<details.get("hp").toInt());
-        vitalSteps[2].setEnabled(live && en>0);vitalSteps[3].setEnabled(live && en<Integer.MAX_VALUE);
+        vitalSteps[0].setEnabled(live && enabled && health>0);vitalSteps[1].setEnabled(live && enabled && health<details.get("hp").toInt());
+        vitalSteps[2].setEnabled(live && enabled && en>0);vitalSteps[3].setEnabled(live && enabled && en<Integer.MAX_VALUE);
         hangars.refresh();
-        if (loadArt) {
+        if (loadArt || !details.get("image").toString().equals(card.getTag())) {
+            card.setTag(details.get("image").toString());
             try (InputStream in = getAssets().open(details.get("image").toString())) {
                 card.setImageBitmap(BitmapFactory.decodeStream(in));
                 card.setContentDescription(name + " Unit Card");

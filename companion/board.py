@@ -220,7 +220,7 @@ class Hangar(ttk.Frame):
             canvas.create_line(left - art_inset + 1, footer_top, left + width + art_inset - 1, footer_top,
                                fill=BORDER, tags=(tag,))
             reserve = not unit.deployed
-            photo = self.app.photos.get(hangar_card, unit.card.image, width, height, displayed, reserve)
+            photo = self.app.photos.get(hangar_card, unit.card.image, width, height, displayed, reserve or unit.disabled)
             if photo is not None:
                 self.photos.append(photo)
                 canvas.create_image(left, art_top, image=photo, anchor="nw", tags=(tag,))
@@ -280,7 +280,7 @@ class Hangar(ttk.Frame):
             (None, slot),
             ("hp", hp_label),
             ("energy", energy_label),
-            (None, "Deployed" if unit.deployed else "Reserve"),
+            (None, unit.deployment_label),
         )
         for key, label in parts:
             photo = self.vital_photos.get(key)
@@ -542,7 +542,7 @@ class CardPreview(ttk.Frame):
                 label.pack(side="left", padx=(0, 2), before=self.detail)
             else:
                 label.pack_forget()
-        state = "Deployed" if unit.deployed else "Reserve"
+        state = unit.deployment_label
         self.detail.configure(text=" · ".join(filter(None, (state, " / ".join(unit.statuses)))))
         self.summary.tkraise()
 

@@ -8,6 +8,27 @@ const disarmed = Boolean(saved?.disarmed);
 const threshold = saved?.threshold ?? 9;
 let pendingDisarm = disarmed && !saved?.finalized, busy = false, values = saved?.values ?? null;
 const selected = new Set();
+let destroy = '';
+function upgradeOptions() {
+    const row = el('upgrades'), choices = saved?.destroy_choices || {};
+    row.hidden = !Object.keys(choices).length;
+    if (!Object.hasOwn(choices, destroy)) destroy = '';
+    row.replaceChildren();
+    if (row.hidden) return;
+    row.textContent = 'Destroy one upgrade';
+    for (const [key, label] of Object.entries(choices)) {
+        const button = document.createElement('button');
+        button.textContent = label;
+        button.setAttribute('aria-pressed',key === destroy);
+        button.onclick = () => {
+            if (busy) return;
+            destroy = key;
+            upgradeOptions();
+            sync();
+        };
+        row.append(button);
+    }
+}
 el('pool').value = params.get('count') || 3;
 el('poolLabel').hidden = attack;
 el('accLabel').hidden = !attack;
@@ -22,7 +43,14 @@ function sync() {
     el('roll').disabled = busy || (attack && values !== null) || !Number.isInteger(count)
         || count < (attack ? 0 : 1) || count > 60 || !validAccuracy();
     el('reroll').disabled = busy || !selected.size || (disarmed && !pendingDisarm) || !validAccuracy();
-    el('disarm').disabled = busy || !values || !pendingDisarm || !validAccuracy();
+    const reflexes = el('reflexes');
+    reflexes.hidden = !values || !(saved?.offer_reflexes || saved?.reflexes_used);
+    reflexes.textContent = saved?.reflexes_used ? 'Newtype Reflexes · Used' : 'Newtype Reflexes · 1 Energy';
+    reflexes.disabled = busy || !saved?.offer_reflexes || selected.size !== 2 || !validAccuracy()
+        || (disarmed && !pendingDisarm);
+    el('upgrades').hidden = busy || !Object.keys(saved?.destroy_choices || {}).length;
+    el('disarm').disabled = busy || !values || !pendingDisarm || !validAccuracy()
+        || (!el('upgrades').hidden && !destroy);
     el('pool').disabled = busy;
     el('accuracy').disabled = busy || (disarmed && !pendingDisarm);
 }
@@ -37,21 +65,26 @@ function results() {
         btn.setAttribute('aria-pressed',selected.has(i));
         btn.disabled = busy || (disarmed && !pendingDisarm);
         btn.onclick = () => {
+            if (busy) return;
             if (selected.has(i)) selected.delete(i); else selected.add(i);
             btn.setAttribute('aria-pressed',selected.has(i)); sync();
         };
         facesEl.append(btn);
     });
-    result.textContent = attack ? values.filter(hit).length+' hits · '+(disarmed ? 0 : values.filter(n=>n>=threshold).length)
+    result.textContent = attack ? values.filter(hit).length+(saved?.targets ? ' base hits · ' : ' hits · ')+(disarmed ? 0 : values.filter(n=>n>=threshold).length)
         +' critical'+(pendingDisarm ? ' · Disarm pending' : '') : (values.length>12 ? 'Results · '+values.length+' dice' : 'Results · '+values.join(' · '));
+    upgradeOptions();
+    if (saved?.effect_note) result.textContent += ' · ' + saved.effect_note;
+    if (saved?.offer_reflexes && (!disarmed || pendingDisarm))
+        result.textContent += ' · Select two dice to set to critical';
     sync();
 }
 function snapshot() {
     if (!attack || busy || !values || pendingDisarm || !validAccuracy()) return null;
-    return {values,accuracy:accuracy()};
+    return {values,accuracy:accuracy(),destroy};
 }
 // Keep the same physical tray and poses when the keyboard or result list resizes the canvas.
-let fieldWidth=1, fieldHeight=1, lastPoses=[], lastLabels=null;
+let fieldWidth=1, fieldHeight=1, lastPoses=[], lastLabels=null, lastIndices=[];
 function render() {
     const width=canvas.clientWidth,height=canvas.clientHeight;
     const ratio=window.devicePixelRatio || 1;
@@ -93,10 +126,10 @@ function start(indices, fresh, mandatory=false) {
         if (fresh) values=rolled;
         else indices.forEach((idx,i) => { values[idx]=rolled[i]; });
         selected.clear();
-        if (attack) RollHost.settled(JSON.stringify(values),accuracy(),mandatory);
+        if (attack) RollHost.settled(JSON.stringify(values),accuracy(),mandatory,mandatory ? destroy : "");
         else { busy=false; results(); }
     };
-    lastPoses=[];lastLabels=null;render();
+    lastPoses=[];lastLabels=null;lastIndices=indices;render();
     if (!indices.length) { finish([]); return; }
     const aspect=canvas.clientWidth/Math.max(1,canvas.clientHeight);
     // Leave room for collisions in a large pool. Bring the camera closer for everyday rolls.
@@ -123,10 +156,36 @@ function start(indices, fresh, mandatory=false) {
     }
     requestAnimationFrame(frame);
 }
-function rollSaved(mandatory) { if (mandatory) pendingDisarm=false; busy=false; results(); }
+function rollSaved(mandatory,json) {
+    Object.assign(saved, JSON.parse(json));
+    if (mandatory) pendingDisarm=false;
+    busy=false;
+    results();
+}
 el('pool').oninput=sync;
 el('accuracy').oninput=() => { if (values) results(); else sync(); };
 el('roll').onclick=() => start(Array.from({length:el('pool').valueAsNumber},(_,i)=>i),true);
 el('reroll').onclick=() => start([...selected],false);
-el('disarm').onclick=() => start(values.map((n,i)=>hit(n)?i:-1).filter(i=>i>=0),false,true);
+el('reflexes').onclick = () => {
+    if (el('reflexes').disabled) return;
+    busy=true;
+    sync();
+    RollHost.reflexes(JSON.stringify([...selected]),accuracy(),JSON.stringify(values));
+};
+function reflexesSaved(json) {
+    Object.assign(saved, JSON.parse(json));
+    values = saved.values;
+    selected.clear();
+    busy=false;
+    if (lastLabels) {
+        lastLabels = lastIndices.map(i => values[i]);
+        render();
+    }
+    results();
+}
+el('disarm').onclick=() => {
+    const best = Math.max(...(saved?.terrain ?? [0]));
+    const hits = n => n >= threshold || (n !== 1 && n + accuracy() + best >= 4);
+    start(values.map((n,i)=>hits(n)?i:-1).filter(i=>i>=0),false,true);
+};
 if (values !== null) results(); else sync();

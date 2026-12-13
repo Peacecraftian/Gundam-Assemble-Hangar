@@ -26,12 +26,12 @@ chaquopy {
         srcDir shared
         include 'companion/__init__.py', 'companion/catalog.py', 'companion/match.py',
                 'companion/storage.py', 'companion/file_hash.py', 'companion/scenarios.py',
-                'companion/battlefield_stars.py', 'companion/attacks.py', 'tablet.py'
+                'companion/battlefield_stars.py', 'companion/attacks.py', 'companion/abilities.py', 'tablet.py'
     }
 }
 def prepareCards = tasks.register('prepareHangarAssets', Sync) {
     into layout.buildDirectory.dir('generated/hangarAssets')
-    from(shared) { include 'catalog.json', 'scenarios.json', 'tactics.json', 'attacks.json', 'remote_weapons.json' }
+    from(shared) { include 'catalog.json', 'unit_forms.json', 'scenarios.json', 'tactics.json', 'attacks.json', 'remote_weapons.json' }
     from(new File(shared, 'Tokens')) { include '*.svg'; into 'map-art' }
     from(new File(shared, 'Video')) { include 'REACTOR-SURGE.webp', 'SONIC-WAKE.webp', 'GARRISON-DEFEAT.webp', 'GARRISON-RESCUE.webp', 'VICTORY-STANDARD.webp', 'UNIT-DEFEATED.webp', 'Deploy_P1.webp', 'Deploy_P2.webp' }
     from(new File(shared, 'Tokens/rendered')) {
@@ -65,7 +65,8 @@ def prepareCards = tasks.register('prepareHangarAssets', Sync) {
     }
     from(unitDir) {
         def systems = new groovy.json.JsonSlurper().parse(new File(shared, 'remote_weapons.json'))
-        include((catalog.values() + systems.values()).collect { it.image })
+        def forms = new groovy.json.JsonSlurper().parse(new File(shared, 'unit_forms.json'))
+        include((catalog.values() + systems.values() + forms.values()).collect { it.image })
     }
     def tactics = new groovy.json.JsonSlurper().parse(new File(shared, 'tactics.json'))
     def tacticsDir = new File(shared, 'authoring/cards/Tactics Cards')

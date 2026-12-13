@@ -46,6 +46,147 @@ class TouchActionTests(unittest.TestCase):
         profiles=load_attacks(self.catalog)[unit.card.number]
         return TouchDicePrompt(self.root,unit=unit,profiles=profiles,app=self.app)
 
+    def test_multi_target_portraits_toggle_and_switching_weapons_limits_selection(self):
+        m = Match.new(["Blue", "Red"], "", 2, [["DX01-U03"], ["DX01-U08", "ST01-U05"]], self.catalog)
+        for unit in m.units:
+            m.deploy_unit(unit.id)
+        self.app.match = m
+        d = TouchDicePrompt(self.root, unit=m.unit(1), profiles=load_attacks(self.catalog)["DX01-U03"], app=self.app)
+        first, second, garrison = d.target_choice.buttons
+        first.invoke()
+        second.invoke()
+        self.assertTrue(first.instate(["selected"]) and second.instate(["selected"]))
+        second.invoke()
+        self.assertFalse(second.instate(["selected"]))
+        garrison.invoke()
+        d.weapon_index.set(1)
+        self.assertEqual(d.selected_targets()[0], [2])
+        d.weapon_index.set(0)
+        second.invoke()
+        d.error = Mock()
+        with patch.object(d, "create_tray") as create:
+            d.roll()
+            create.assert_not_called()
+            d.error.assert_called_once()
+            self.assertEqual(self.actions, [])
+            d.conditions[0][2].invoke()
+            self.assertEqual(d.dice_count(), 5)
+            d.roll()
+            create.assert_called_once()
+        self.assertEqual(self.app.match.pending_attack["targets"], [2, 3])
+        self.assertEqual(self.app.match.unit(1).round, 5)
+
+    def dx_prompt(self, card, energy=1):
+        m = Match.new(["Blue", "Red"], "", 2, [[card], ["DX01-U02", "DX01-U09"]], self.catalog)
+        for unit in m.units:
+            m.deploy_unit(unit.id)
+        m.unit(1).energy = energy
+        self.app.match = m
+        return TouchDicePrompt(self.root, unit=m.unit(1), profiles=load_attacks(self.catalog)[card], app=self.app)
+
+    def test_target_switching_updates_bonus_without_changing_other_modifiers(self):
+        d = self.dx_prompt("DX01-U01")
+        d.weapon_index.set(1)
+        d.upgrades.set("2")
+        d.strength.set("-1")
+        for index, count in ((0, 8), (1, 11), (2, 8), (1, 11)):
+            d.target_choice.buttons[index].invoke()
+            self.assertIn(f"{count} D10", d.pool.get())
+        d.weapon_index.set(0)
+        self.assertEqual(d.dice_count(), 5)
+        d.weapon_index.set(1)
+        with patch.object(d, "create_tray") as create:
+            d.roll()
+        self.assertEqual(create.call_args.args[2], 11)
+        self.assertEqual(self.app.match.pending_attack["count"], 11)
+
+    def test_gm_accuracy_preserves_manual_modifier_on_weapon_switch(self):
+        d = self.dx_prompt("DX01-U04")
+        self.assertEqual(d.accuracy.get(), "1")
+        d.accuracy.set("-1")
+        d.weapon_index.set(1)
+        self.assertEqual(d.accuracy.get(), "-2")
+        d.weapon_index.set(0)
+        self.assertEqual(d.accuracy.get(), "-1")
+        d.cancel()
+
+    def test_paid_options_are_weapon_specific_and_cancel_is_free(self):
+        d = self.dx_prompt("DX01-U03")
+        d.weapon_index.set(1)
+        d.conditions[0][2].invoke()
+        d.conditions[1][2].invoke()
+        self.assertEqual(d.dice_count(), 9)
+        self.assertIn("Range 7", d.pool.get())
+        d.weapon_index.set(0)
+        self.assertFalse(d.spend.get())
+        self.assertEqual(d.dice_count(), 5)
+        d.cancel()
+        self.assertEqual(self.app.match.unit(1).energy, 1)
+        self.assertFalse(self.actions)
+        d = self.dx_prompt("DX01-U09", energy=0)
+        d.weapon_index.set(1)
+        self.assertTrue(d.conditions[1][2].instate(["disabled"]))
+        d.cancel()
+
+    def test_repair_portraits_preview_switch_cancel_and_save(self):
+        from companion.ability_dialog import AbilityDialog
+        from companion.match import GARRISON_RESCUE
+        m = Match.new(["Blue", "Red"], "", 2, [["DX01-U05", "DX01-U04", "DX01-U04"], ["DX01-U02"]], self.catalog)
+        for unit in m.units:
+            m.deploy_unit(unit.id)
+        m.unit(1).energy = 1
+        m.unit(2).hp, m.unit(3).hp = 5, 9
+        self.app.match = m
+        self.app.selected_unit = lambda: m.unit(1)
+        self.app.remote_weapons = {}
+        d = AbilityDialog(self.app)
+        self.assertTrue(d.confirm.instate(["disabled"]))
+        self.assertIn("Rescue", d.preview.cget("text"))
+        d.cancel()
+        m.record_garrison(2, 1, GARRISON_RESCUE)
+        d = AbilityDialog(self.app)
+        self.assertEqual(d.keys, ["2", "3"])
+        d.name.set("Other ability")
+        d.rebuild()
+        self.assertEqual(d.confirm.cget("text"), "Apply Damage")
+        d.name.set("Emergency Repairs")
+        d.rebuild()
+        self.assertEqual(d.confirm.cget("text"), "Apply Repair")
+        self.assertTrue(d.confirm.instate(["disabled"]))
+        d.targets.buttons[1].invoke()
+        self.assertIn("HP 9 → 10", d.preview.cget("text"))
+        self.assertEqual(self.actions, [])
+        d.confirm.invoke()
+        self.assertEqual([u.hp for u in self.app.match.units[1:3]], [5, 10])
+        self.assertEqual(self.app.match.unit(1).energy, 0)
+        self.assertEqual(len(self.actions), 1)
+
+    def test_ability_damage_prompt_switches_dealer_and_preserves_fracture(self):
+        from companion.ability_dialog import AbilityDialog
+        m = Match.new(["Blue", "Red"], "", 2, [["DX01-U12", "DX01-U09", "ST01-U04"], ["DX01-U06"]], self.catalog)
+        for unit in m.units:
+            m.deploy_unit(unit.id)
+        m.unit(1).energy = 1
+        m.unit(4).statuses = ["Fracture"]
+        self.app.match = m
+        self.app.selected_unit = lambda: m.unit(1)
+        self.app.remote_weapons = {}
+        d = AbilityDialog(self.app)
+        d.dealer.buttons[1].invoke()
+        self.root.update()
+        self.assertTrue(d.confirm.instate(["disabled"]))
+        d.range_row.winfo_children()[-1].invoke()
+        self.assertIn("3 damage", d.preview.cget("text"))
+        d.dealer.buttons[0].invoke()
+        self.root.update()
+        self.assertEqual(d.near.get(), -1)
+        self.assertIn("3 damage", d.preview.cget("text"))
+        d.confirm.invoke()
+        self.assertEqual(self.app.match.unit(4).hp, 27)
+        self.assertEqual(self.app.match.unit(4).statuses, ["Fracture"])
+        self.assertEqual(self.app.match.unit(1).energy, 0)
+        self.assertEqual(len(self.actions), 1)
+
     def test_dash_and_energize_preserve_transaction_and_preselection(self):
         for action in ('Dash','Energize'):
             d=TouchTimelineAction(self.app,0,action)

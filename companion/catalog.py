@@ -22,7 +22,7 @@ class Card:
     title: str
     hp: int
     vp: int
-    timeline: int
+    timeline: int | None
     image: str
     mass_produced: bool = False
 
@@ -30,8 +30,24 @@ class Card:
     def label(self):
         return f"{self.name} · {self.title} [{self.number}]"
 
+    @property
+    def is_carrier(self):
+        return self.number in {"DX01-U06", "DX01-U12"}
+
     def can_add_to(self, roster):
         return self.mass_produced or self.number not in roster
+
+
+@dataclass(frozen=True)
+class UnitForm:
+    """An alternate form with no starting Timeline slot or separate squad slot."""
+    number: str
+    parent: str
+    name: str
+    title: str
+    hp: int
+    vp: int
+    image: str
 
 
 @dataclass(frozen=True)
@@ -59,7 +75,7 @@ def published_number(filename):
 
 def sortie_filename(printed):
     """Published companion artwork for a playable Unit's English rules front."""
-    if isinstance(printed, str) and re.fullmatch(r'img_card_front_[a-z0-9]+-u[0-9]+_en\.webp', printed):
+    if isinstance(printed, str) and re.fullmatch(r'img_card_front_[a-z0-9]+-u[0-9]+[a-z]*_en\.webp', printed):
         return printed.replace('img_card_front_', 'img_card_', 1)
     return None
 
@@ -197,6 +213,28 @@ def load_catalog(directory=ASSETS, *, verify_images=False):
             raise ValueError(f"{number} has an unreadable Unit Card image: {filename}.")
         catalog[number] = Card(number, **fields)
     return catalog
+
+
+def load_unit_forms(catalog, directory=ASSETS, *, check_images=True):
+    path = directory / "unit_forms.json"
+    if not path.exists():
+        return {}
+    records = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+    if not isinstance(records, dict):
+        raise ValueError("Expected Unit forms keyed by printed number.")
+    forms = {}
+    for number, fields in records.items():
+        if not isinstance(fields, dict) or set(fields) != {"name", "title", "parent", "image", "hp", "vp"}:
+            raise ValueError(f"{number}: incomplete Unit form.")
+        form = UnitForm(number, **fields)
+        if (not all(isinstance(s, str) and s.strip() for s in (form.parent, form.name, form.title, form.image))
+                or number in catalog or form.parent not in catalog
+                or type(form.hp) is not int or form.hp < 1 or type(form.vp) is not int or form.vp < 0
+                or published_number(form.image) != number or not sortie_filename(form.image)
+                or (check_images and not any(p.is_file() for p in card_image_paths(form.image, directory)))):
+            raise ValueError(f"{number}: invalid Unit form or missing image.")
+        forms[number] = form
+    return forms
 
 
 def load_remote_weapons(catalog, directory=ASSETS, *, verify_images=False):

@@ -7,13 +7,10 @@ import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.TextView;
 import com.chaquo.python.PyObject;
-import java.io.*;
-import java.util.HashMap;
 import java.util.List;
 
 final class UnitChoices extends ArrayAdapter<String> {
     private final List<PyObject> units;
-    private final HashMap<String,Drawable.ConstantState> icons=new HashMap<>();
     private final TabletActivity host;
 
     UnitChoices(TabletActivity host,List<PyObject> units,int layout) {
@@ -29,13 +26,7 @@ final class UnitChoices extends ArrayAdapter<String> {
 
     private View portrait(View row,int position) {
         TextView name=(TextView)row;
-        String id=units.get(position).get("card").get("number").toString();
-        if (!icons.containsKey(id)) {
-            try (InputStream in=host.getAssets().open("portraits/"+id+".webp")) {
-                icons.put(id,Drawable.createFromStream(in,null).getConstantState());
-            } catch (IOException e) { throw new IllegalStateException(e); }
-        }
-        Drawable icon=icons.get(id).newDrawable();
+        Drawable icon=ConsoleSkin.portrait(host,units.get(position));
         icon.setBounds(0,0,host.dp(48),host.dp(40));
         name.setCompoundDrawables(icon,null,null,null);
         name.setCompoundDrawablePadding(host.dp(12));

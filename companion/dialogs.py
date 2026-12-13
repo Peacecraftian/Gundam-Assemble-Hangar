@@ -13,7 +13,7 @@ from .board import fit_text
 from .catalog import ROUNDS
 from .match import (
     COUNTED_UPGRADES, GARRISON_DEFEAT, GARRISON_POINTS, GARRISON_RESCUE, SHIELD_STATES, STATUS_EFFECTS,
-    UNIT_DEFEAT, Match, whole_number,
+    UNIT_DEFEAT, ZEONG_HEAD, Match, whole_number,
 )
 from .remote_overlay import RemoteWeaponOverlay, contains
 from .scenarios import NO_SCENARIO, scenario_choices
@@ -146,6 +146,33 @@ class Dialog:
 
     def error(self, message):
         messagebox.showerror("Check The Entry", message, parent=self.window)
+
+
+def ask_emergency_escape(parent, app, unit):
+    """Return the chosen form, False to accept defeat, or None to resume editing."""
+    dialog = Dialog(parent, "Emergency Escape")
+    result = None
+
+    def choose(value):
+        nonlocal result
+        result = value
+        dialog.cancel()
+
+    head = app.unit_forms[ZEONG_HEAD]
+    dialog.workspace.caption(dialog.body, f"{app.match.players[unit.player]} · {unit.label}").pack(anchor="w")
+    for line in (
+        f"Spend 1 Energy ({unit.energy} → {unit.energy - 1}) to become {head.name} at {head.hp} HP?",
+        "Keep your Timeline position, upgrades and statuses. No VP awarded.",
+        f"Decline to return Zeong to Reserve, advance 2 spaces and award {unit.card.vp} VP.",
+    ):
+        ttk.Label(dialog.body, text=line, wraplength=580).pack(anchor="w", pady=(8, 0))
+    for text, value, style in (("Spend 1 Energy", head, "Primary"), ("Accept Defeat", False, "Quiet"),
+                               ("Cancel", None, "Quiet")):
+        ttk.Button(dialog.footer, text=text, style=style + ".TButton",
+                   command=lambda v=value: choose(v)).pack(side="right", expand=True, fill="x", padx=4, ipady=11)
+    dialog.show((610, 230))
+    dialog.window.wait_window()
+    return result
 
 
 class CardMount(ttk.Frame):
@@ -1320,8 +1347,10 @@ class UnitDialog(Dialog):
 
     def update_draft(self, *_args):
         dirty = self.snapshot() != self.original
-        self.status.configure(text="●  Unsaved unit changes" if dirty else "●  Unit state loaded",
-                              style="Attention.TLabel" if dirty else "RailMeta.TLabel")
+        message = "●  Unsaved unit changes" if dirty else "●  Unit state loaded"
+        if self.unit.fueled and not self.unit.deployed and self.deployment.get() == "Deployed":
+            message = "●  Fueled · +1 Energy on save"
+        self.status.configure(text=message, style="Attention.TLabel" if dirty else "RailMeta.TLabel")
         for widget in self.fields.values():
             widget.state(["!invalid"])
 
@@ -1384,6 +1413,11 @@ def show_card(app, card, *, parent=None, unit_id=None, attacks=(), on_attack=Non
     mount.select(card)
     mount.pack(fill="both", expand=True, pady=(5, 0))
     actions = [FooterButton(dialog.footer, text="Close", style="Quiet.TButton", command=dialog.cancel)]
+    for form in getattr(app, "unit_forms", {}).values():
+        if form.parent == card.number:
+            actions.append(FooterButton(
+                dialog.footer, text=form.name, style="Compact.TButton",
+                command=lambda linked=form: show_card(app, linked, parent=dialog.window, sortie=sortie)))
     if attacks:
         actions.append(FooterButton(dialog.footer, text="Attack", style="Compact.TButton", command=launch))
     weapons = [weapon for weapon in app.remote_weapons.values()
@@ -1442,7 +1476,7 @@ class TimelineActionDialog(Dialog):
     def __init__(self, app, player, action):
         super().__init__(app.root, action)
         hint, apply, result = self.ACTIONS[action]
-        units = [unit for unit in app.match.units if unit.player == player and unit.deployed]
+        units = [unit for unit in app.match.units if unit.player == player and unit.operational]
         self.workspace.caption(self.body, action).pack(anchor="w", pady=(0, 8))
         panel = ttk.Frame(self.body, style="Panel.TFrame", padding=8)
         panel.pack(fill="both", expand=True)
@@ -1494,7 +1528,7 @@ class ScoreDialog(Dialog):
         self.app, self.player = app, player
         self.deployed_units = [[], []]
         for unit in app.match.units:
-            if unit.deployed:
+            if unit.operational:
                 self.deployed_units[unit.player].append(unit)
         self.target_options = []
         self.phase = tk.StringVar(value=str(app.match.phase))
@@ -1624,6 +1658,14 @@ class ScoreDialog(Dialog):
             self.update_defeat_points()
             if system is not None:
                 hint = "Awards printed VP and returns the system to supply."
+            elif unit is not None and unit.can_escape:
+                hint = "Zeong can spend 1 Energy to escape. Choose before awarding VP."
+            elif unit is not None and unit.is_zeong_head:
+                hint = "Vengeful Echo returns Zeong to Reserve after scoring the Head."
+            elif unit is not None and unit.card.is_carrier:
+                hint = "Disable Carrier and remove its Timeline token. It remains a deployment point."
+            elif unit is not None and unit.defeat_penalty == 1:
+                hint = "Basic Model · Award printed VP, return to Reserve and advance 1 Timeline space."
             elif unit is not None:
                 hint = "Awards printed VP and returns the unit to Reserve."
             else:
@@ -1656,12 +1698,17 @@ class ScoreDialog(Dialog):
         phase = self.phase.get()
         defeated_weapons = self.selected_remote_weapons()
         score_count = len(self.app.match.scores)
+        escape = False
+        if reason == UNIT_DEFEAT and system is None and unit.can_escape:
+            escape = ask_emergency_escape(self.window, self.app, unit)
+            if escape is None:
+                return
 
         def apply(match):
             if system is not None:
                 match.defeat_remote_weapon(unit.id, system, phase, note=note)
             elif reason == UNIT_DEFEAT:
-                match.defeat_unit(unit.id, phase, note=note, defeated_weapons=defeated_weapons)
+                match.defeat_unit(unit.id, phase, note=note, defeated_weapons=defeated_weapons, escape_form=escape or None)
             elif reason in self.UNIT_ACTIONS:
                 match.record_garrison(unit.id, phase, reason, note=note,
                                       unpaid_tl=self.unpaid_tl.get() if hasattr(self, 'unpaid_tl') else 0)
@@ -1670,7 +1717,12 @@ class ScoreDialog(Dialog):
 
         if self.app.edit(apply, self.window):
             points = sum(entry.points for entry in self.app.match.scores[score_count:])
-            self.app.announce(f"●  Saved · Player {self.player + 1} {points:+d} VP")
+            if escape:
+                self.app.announce("●  Emergency Escape · Zeong Head · −1 Energy · No VP awarded")
+            elif reason == UNIT_DEFEAT and unit.is_zeong_head:
+                self.app.announce(f"●  Vengeful Echo · Zeong returned to Reserve · Player {self.player + 1} +{points} VP")
+            else:
+                self.app.announce(f"●  Saved · Player {self.player + 1} {points:+d} VP")
             self.window.destroy()
             if reason == UNIT_DEFEAT and points > 0:
                 self.app.deployment.play_defeat()

@@ -1,0 +1,10 @@
+{
+  "DX01-U09A": {
+    "name": "Zeong Head",
+    "title": "Zeon’s Final Weapon",
+    "hp": 3,
+    "vp": 9,
+    "parent": "DX01-U09",
+    "image": "img_card_front_dx01-u09a_en.webp"
+  }
+}

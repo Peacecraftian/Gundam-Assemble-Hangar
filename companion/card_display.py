@@ -23,6 +23,10 @@ RENDER_VERSION = 4
 # card IDs (not names): different printings can use different artwork/poses.
 # Most portraits retain the banner's full height; narrow trackers crop its sides.
 PORTRAIT_CENTERS = {
+    "DX01-U01": .690, "DX01-U02": .706, "DX01-U03": .688,
+    "DX01-U04": .720, "DX01-U05": .605, "DX01-U06": .661,
+    "DX01-U07": .686, "DX01-U08": .673, "DX01-U09": .692, "DX01-U09A": .659,
+    "DX01-U10": .661, "DX01-U11": .656, "DX01-U12": .691,
     "EX01-U01": .654, "EX01-U02": .666, "EX01-U03": .693,
     "EX02-U01": .683, "EX02-U02": .655, "EX02-U03": .672,
     "PA01-U01": .750, "PA01-U02": .650, "PA01-U03": .719,

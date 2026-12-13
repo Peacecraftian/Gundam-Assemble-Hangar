@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,7 +9,8 @@ from PIL import Image, ImageDraw, ImageOps
 
 from companion.artwork import fitted_card, hangar_card
 from companion.card_display import build_display_cache, load_display_image, read_manifest
-from companion.catalog import TACTICS_CARDS, UNIT_CARDS, load_card_image, load_catalog, load_remote_weapons, load_tactics
+from companion.catalog import (ASSETS, TACTICS_CARDS, UNIT_CARDS, card_source_directory, load_card_image,
+                               load_catalog, load_remote_weapons, load_tactics)
 from companion.tactics_art import tactics_fan_card
 
 
@@ -40,6 +42,26 @@ class CardArtworkTests(unittest.TestCase):
                 self.assertEqual(pixel(), (0, 0, 255))
                 primary.unlink()
                 self.assertEqual(pixel(), (0, 0, 255))
+
+    def test_dx01_tactics_match_published_names_and_scenario_markings(self):
+        directory = card_source_directory(ASSETS, TACTICS_CARDS)
+        catalog = load_tactics()
+        for index in range(1, 37):
+            number = f"DX01-T{index:02}"
+            with self.subTest(card=number):
+                card = catalog[number]
+                self.assertEqual(card.image, f"img_card_{number.lower()}_en.webp")
+                self.assertTrue((directory / card.image).is_file())
+                master = ET.parse(directory / "SVG" / f"{number}.svg")
+                self.assertEqual(master.getroot().get("viewBox"), "0 0 746 1044")
+                self.assertEqual(master.find(".//*[@id='card-number']").text, number)
+                self.assertEqual(master.find(".//*[@id='card-name']").text, card.name)
+                self.assertNotEqual(card.name, number)
+                self.assertEqual(master.find(".//*[@id='scenario-symbol']") is not None, index >= 31)
+                self.assertEqual("Operation Star One" in "".join(master.getroot().itertext()), index >= 31)
+        self.assertEqual(catalog["DX01-T01"].name, "Last Shooting")
+        self.assertEqual(catalog["DX01-T17"].name, "Three-Pronged Assault")
+        self.assertEqual(catalog["DX01-T36"].name, "N Field Defense")
 
     def test_tactics_catalog_includes_png_only_and_webp_only_cards(self):
         directory = self.root / TACTICS_CARDS

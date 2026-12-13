@@ -255,7 +255,9 @@ final class ServiceBay extends Dialog {
         if(original==null)return;
         for(Runnable paint:systemReadouts)paint.run();
         boolean dirty=!original.equals(snapshot());notice.setTextColor(dirty?ConsoleSkin.AMBER:ConsoleSkin.INK);
-        notice.setText(!editable?"Match complete · Read-only":dirty?"Unsaved unit changes":"Unit state loaded");
+        boolean fueled=!wasDeployed && deployed && unit.get("fueled").toBoolean();
+        notice.setText(!editable?"Match complete · Read-only":fueled?"Fueled · +1 Energy on save":
+                dirty?"Unsaved unit changes":"Unit state loaded");
     }
     private void save(){
         if(!editable)return;

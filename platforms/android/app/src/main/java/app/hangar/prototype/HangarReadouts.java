@@ -131,7 +131,7 @@ final class HangarReadouts {
         final LinearLayout footer=new LinearLayout(host);
         final UnitVitals meters=new UnitVitals(host,false);
         final LinearLayout conditions=new LinearLayout(host);
-        final String name;
+        String name;
         boolean deployed;
         Tile(PyObject u) {
             int id=integer(u,"id"); name=u.get("label").toString();
@@ -139,13 +139,6 @@ final class HangarReadouts {
             frame.setClipToOutline(true);
             frame.setPadding(host.dp(3),host.dp(2),host.dp(3),host.dp(2));
             frame.setOnClickListener(v->host.inspectUnit(id));
-            String image=u.get("card").get("image").toString();
-            if (!banners.containsKey(image)) try(InputStream in=host.getAssets().open(image)) {
-                BitmapFactory.Options opts=new BitmapFactory.Options(); opts.inSampleSize=2;
-                Bitmap source=BitmapFactory.decodeStream(in,null,opts);
-                banners.put(image,Bitmap.createBitmap(source,0,0,source.getWidth(),Math.max(1,Math.round(source.getHeight()*.322f))));
-            } catch(IOException e){throw new IllegalStateException(e);}
-            art.setImageBitmap(banners.get(image));
             frame.addView(picture,new LayoutParams(-1,host.dp(56)));
             art.setScaleType(ImageView.ScaleType.MATRIX);picture.addView(art,-1,-1);
             art.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
@@ -199,12 +192,23 @@ final class HangarReadouts {
             conditions.addView(badge,host.dp(44),host.dp(44));
         }
         void refresh(PyObject u) {
+            name=u.get("label").toString();
+            launch.setContentDescription("Deploy "+name);
+            String image=u.get("card").get("image").toString();
+            if (!banners.containsKey(image)) try(InputStream in=host.getAssets().open(image)) {
+                BitmapFactory.Options opts=new BitmapFactory.Options(); opts.inSampleSize=2;
+                Bitmap source=BitmapFactory.decodeStream(in,null,opts);
+                banners.put(image,Bitmap.createBitmap(source,0,0,source.getWidth(),Math.max(1,Math.round(source.getHeight()*.322f))));
+            } catch(IOException e){throw new IllegalStateException(e);}
+            art.setImageBitmap(banners.get(image));
+
             deployed=u.get("deployed").toBoolean();boolean selected=integer(u,"id")==host.selectedId();
             launch.setVisibility(!deployed && host.active()?VISIBLE:GONE);
-            art.setColorFilter(deployed?null:reserve);art.setAlpha(deployed?1f:.58f);
+            boolean operational=u.get("operational").toBoolean();
+            art.setColorFilter(operational?null:reserve);art.setAlpha(operational?1f:.58f);
             frame.setBackground(ConsoleSkin.plate(host,ConsoleSkin.WELL,ConsoleSkin.WELL,selected?ConsoleSkin.AMBER:ConsoleSkin.TEAM[integer(u,"player")]));
             String detail="HP "+u.get("hp")+"/"+u.get("card").get("hp")+" · EN "+u.get("energy");
-            String state=deployed?"Deployed":"Reserve";
+            String state=u.get("deployment_label").toString();
             meters.show(u);
             conditions.removeAllViews();conditions.setGravity(Gravity.CENTER);
             int shields=integer(u,"shield_active");
@@ -239,7 +243,7 @@ final class HangarReadouts {
             b.setContentDescription(condition ? title+(on?" active":" clear") : title+" upgrades "+value);
             icons[i].setImageAlpha(condition&&!on?135:255);
             b.setBackground(CardPanel.token(host,on));
-            b.setEnabled(host.active() && (!condition || on || selected.get("deployed").toBoolean()));
+            b.setEnabled(host.active() && !selected.get("disabled").toBoolean() && (!condition || on || selected.get("deployed").toBoolean()));
         }
         for(PyObject u:host.match().get("units").asList()) tiles.get(integer(u,"id")).refresh(u);
     }

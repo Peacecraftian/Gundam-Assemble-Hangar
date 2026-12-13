@@ -3,12 +3,13 @@ from copy import deepcopy
 from pathlib import Path
 from uuid import uuid4
 
+from companion.abilities import DirectDamage, RepairPlan, ability_options, ability_plan
 from companion.battlefield_stars import SPACE_STARS
 from companion.scenarios import (HEX_COLUMN_LENGTHS, HEX_KEYS, MISSION_FIELDS, PALETTES, SPECIAL_TERRAIN,
                                  TERRAIN, TOKENS, SPECIAL_TERRAIN_RULES, parse_scenario_export)
-from companion.attacks import critical_threshold, die_result, load_attacks, rifle_bonus
-from companion.catalog import Card, RemoteWeapon
-from companion.match import GARRISON_DEFEAT, GARRISON_RESCUE, Match, combat_damage, cycle_upgrade, toggle_condition
+from companion.attacks import critical_threshold, die_result, load_attacks, critical_bonus
+from companion.catalog import Card, RemoteWeapon, load_unit_forms
+from companion.match import GARRISON_DEFEAT, GARRISON_RESCUE, ZEONG_HEAD, Match, UPGRADE_LABELS, preview_damage, cycle_upgrade, toggle_condition
 from companion.storage import MatchStore
 
 
@@ -19,6 +20,7 @@ class Session:
         self.match, self.revision = self.store.load()
         records = json.loads((directory / "catalog.json").read_text(encoding="utf-8"))
         self.catalog = {number: Card(number, **fields) for number, fields in records.items()}
+        self.forms = load_unit_forms(self.catalog, directory, check_images=False)
         self.profiles = load_attacks(self.catalog, directory)
         records = json.loads((directory / "remote_weapons.json").read_text(encoding="utf-8"))
         self.weapons = {number: RemoteWeapon(number, **fields) for number, fields in records.items()}
@@ -115,12 +117,33 @@ class Session:
     def defeat_system(self, unit_id, number):
         self._save_action(Match.defeat_remote_weapon, unit_id, self.weapons[number], self.match.phase)
 
-    def unit_defeat(self, unit_id, systems_json="[]"):
+    def unit_defeat(self, unit_id, systems_json="[]", escape=False):
         weapons = [self.weapons[number] for number in json.loads(systems_json)]
-        self._save_action(Match.defeat_unit, unit_id, self.match.phase, defeated_weapons=weapons)
+        self._save_action(Match.defeat_unit, unit_id, self.match.phase, defeated_weapons=weapons,
+                          escape_form=self.forms[ZEONG_HEAD] if escape else None)
+
+    def ability_names(self, actor):
+        return [a.name for a in ability_options(self.unit(actor))]
+
+    def ability_plan(self, actor, name):
+        return ability_plan(self.match, actor, name, self.weapons)
+
+    def ability_repair(self, actor, key):
+        self._save_action(lambda match: RepairPlan(match, actor).apply(key))
+
+    def ability_preview(self, actor, name, dealer, keys, near, amount):
+        return self.ability_plan(actor, name).preview(dealer, json.loads(keys), near, amount)
+
+    def ability_damage(self, actor, name, dealer, keys, near, amount, escape=False):
+        def apply(match):
+            plan = DirectDamage(match, actor, name, self.weapons)
+            plan.apply(dealer, json.loads(keys), near, amount,
+                       escape_form=self.forms[ZEONG_HEAD] if escape else None)
+        self._save_action(apply)
 
     def attacks(self, unit_id):
-        return self.profiles.get(self.unit(unit_id).card.number, ())
+        unit = self.unit(unit_id)
+        return () if unit.disabled else self.profiles.get(unit.card.number, ())
 
     def disarm(self, unit_id):
         self._save_action(Match.consume_disarm, unit_id)
@@ -132,9 +155,9 @@ class Session:
             raise ValueError("Invalid dice pool.")
         return sum(die_result(n, accuracy, card_number) != "miss" for n in values)
 
-    def damage_preview(self, target, hits, modifier, bonus=0):
+    def damage_preview(self, target, hits, modifier, bonus=0, destroy=""):
         unit = self.match.attack_target(target)
-        damage = combat_damage(hits, modifier, unit.shield_active, "Fracture" in unit.statuses, bonus)
+        damage = preview_damage(unit, hits, modifier, bonus, destroy)
         return json.dumps(dict(fracture=damage.fracture_bonus, shields=damage.blocked,
                                hp_loss=damage.damage, remaining=max(0, unit.hp - damage.damage),
                                defeat=damage.damage > 0 and damage.damage >= unit.hp))
@@ -144,17 +167,55 @@ class Session:
         if not p:
             return ""
         card = self.unit(p["attacker"]).card.number
-        return json.dumps(dict(p, threshold=critical_threshold(card)))
+        effect = self.match.attack_effect()
+        choices = self.match.destroy_choices()
+        note = effect.notice(self.match.attack_target(p["target"])) if not p.get("targets") else ""
+        if p.get("destroyed_upgrade"):
+            note = UPGRADE_LABELS[p["destroyed_upgrade"]] + " destroyed"
+        elif effect.destroy and not choices:
+            note = "No upgrade to destroy"
+        return json.dumps(dict(p, threshold=critical_threshold(card), effect_note=note,
+                               destroy_choices=choices, offer_reflexes=self.match.offers_newtype_reflexes()))
 
     def declare(self, attacker, target, name, count, accuracy):
         self._save_action(Match.declare_attack, attacker, target, self.weapon(attacker, name), count, accuracy)
 
-    def settle_roll(self, values_json, accuracy, mandatory):
-        self._save_action(Match.save_attack_roll, json.loads(values_json), accuracy, resolve_disarm=mandatory)
+    def attack_modifiers(self, attacker, ids, name, entrenched, spend):
+        targets = [self.match.attack_target(uid) for uid in json.loads(ids)]
+        return self.weapon(attacker, name).modifiers(targets, entrenched=entrenched, spend=spend)
+
+    def declare_targets(self, attacker, ids, name, count, accuracy, terrain, entrenched=False, spend=False):
+        self._save_action(Match.declare_attack, attacker, json.loads(ids), self.weapon(attacker, name),
+                          count, accuracy, terrain=json.loads(terrain), entrenched=entrenched, spend=spend)
+
+    def group_args(self, roll, terrain, damage):
+        pending = self.match.pending_attack
+        settled = json.loads(roll)
+        if not pending or pending["values"] != settled["values"] or not pending.get("targets"):
+            raise ValueError("Reopen the declared attack to apply its saved roll.")
+        weapon = self.weapon(pending["attacker"], pending["weapon"])
+        return weapon, settled["accuracy"], json.loads(terrain), json.loads(damage)
+
+    def preview_group(self, roll, terrain, damage):
+        return self.match.preview_targets(*self.group_args(roll, terrain, damage))
+
+    def finish_group(self, roll, terrain, damage, escape):
+        self._save_action(Match.resolve_targets, *self.group_args(roll, terrain, damage),
+                          escape_form=self.forms[ZEONG_HEAD] if escape else None)
+
+    def settle_roll(self, values_json, accuracy, mandatory, destroy=""):
+        self._save_action(Match.save_attack_roll, json.loads(values_json), accuracy,
+                          resolve_disarm=mandatory, destroy=destroy)
+
+    def use_reflexes(self, indices_json, accuracy, values_json):
+        p = self.match.pending_attack
+        if not p or p["values"] != json.loads(values_json):
+            raise ValueError("Reopen the attack to use the saved roll.")
+        self._save_action(Match.use_newtype_reflexes, json.loads(indices_json), accuracy)
 
     def roll_bonus(self, attacker, name, values_json):
         p = self.match.pending_attack
-        return rifle_bonus(self.unit(attacker).card.number, name, json.loads(values_json),
+        return critical_bonus(self.unit(attacker).card.number, self.weapon(attacker, name), json.loads(values_json),
                            p["disarmed"] if p else "Disarm" in self.unit(attacker).statuses)
 
     def weapon(self, attacker, name):
@@ -163,20 +224,21 @@ class Session:
             raise ValueError("Choose a weapon on the attacking unit's card.")
         return weapon
 
-    def finish_attack(self, attacker, target, values_json, accuracy, modifier, name):
+    def finish_attack(self, attacker, target, values_json, accuracy, modifier, name, escape=False, destroy=""):
         p = self.match.pending_attack
         if not p or (p["attacker"], p["target"], p["weapon"], p["values"]) != (
                 attacker, target, name, json.loads(values_json)):
             raise ValueError("Reopen the declared attack to apply its saved roll.")
         if p["finalized"] and accuracy != p["accuracy"]:
             raise ValueError("Accuracy is locked after Disarm.")
-        self.attack(attacker, target, values_json, accuracy, modifier, name)
+        self.attack(attacker, target, values_json, accuracy, modifier, name, escape, destroy)
 
-    def attack(self, attacker, target, values_json, accuracy, modifier, name):
+    def attack(self, attacker, target, values_json, accuracy, modifier, name, escape=False, destroy=""):
         weapon = self.weapon(attacker, name)
         hits = self.attack_hits(values_json, accuracy, self.unit(attacker).card.number)
         self._save_action(Match.resolve_attack, attacker, target, hits, timeline_cost=weapon.timeline,
-                          modifier=modifier, note=name, weapon_bonus=self.roll_bonus(attacker, name, values_json))
+                          modifier=modifier, note=name, weapon_bonus=self.roll_bonus(attacker, name, values_json), destroy=destroy,
+                          escape_form=self.forms[ZEONG_HEAD] if escape else None)
 
     def score(self, player, phase, points, reason):
         self._save_action(Match.record_score, player, phase, points, reason)

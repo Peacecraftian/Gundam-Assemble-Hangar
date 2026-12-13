@@ -17,6 +17,8 @@ button:disabled{opacity:.55}output{display:block;color:#ffcf81;padding:5px 0} [h
 <nav><label id="poolLabel">Dice <input id="pool" aria-label="Dice count" type="number" min="1" max="60" value="3"></label>
 <label id="accLabel" hidden>Accuracy <input id="accuracy" type="number" min="-99" max="99" value="0"></label>
 <button id="roll" class="primary">Roll 3 D10s</button><button id="reroll" disabled>Reroll selected</button>
+<button id="reflexes" class="primary" hidden disabled>Newtype Reflexes · 1 Energy</button>
 <button id="disarm" hidden>Resolve Disarm</button></nav>
+<nav id="upgrades" aria-label="Destroy one upgrade" hidden></nav>
 <main><canvas aria-label="D10 dice tray"></canvas></main><output aria-live="polite"></output><div id="faces"></div>
 <script src="cannon.js"></script><script src="physics.js"></script><script src="tray.js"></script>

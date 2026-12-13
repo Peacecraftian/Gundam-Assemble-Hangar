@@ -15,7 +15,7 @@ from .attacks import load_attacks
 from .card_display import (build_display_cache, display_cache_path, read_manifest,
                            source_digest, write_manifest)
 from .catalog import (TACTICS_CARDS, UNIT_CARDS, card_source_directory, load_catalog,
-                      load_remote_weapons, load_tactics, published_number, sortie_filename, unique_keys)
+                      load_remote_weapons, load_tactics, load_unit_forms, published_number, sortie_filename, unique_keys)
 from .dice import DICE_FILES
 from .scenarios import SPECIAL_TERRAIN, load_scenarios
 
@@ -55,6 +55,10 @@ def index(root, name):
 def discover_cards(root):
     """Report missing metadata/masters instead of inventing card rules or overwriting templates."""
     units, remote, tactics = (index(root, name) for name in ('catalog.json', 'remote_weapons.json', 'tactics.json'))
+    forms = index(root, 'unit_forms.json') if (root / 'unit_forms.json').exists() else {}
+    if units.keys() & forms.keys():
+        raise ValueError('Unit and alternate form card numbers overlap')
+    units.update(forms)
     if units.keys() & remote.keys():
         raise ValueError('Unit and Remote Weapon System card numbers overlap')
     records = []
@@ -157,6 +161,8 @@ def publish_assets(root, cards, *, battlefield_art=False):
     stage.mkdir(parents=True)
     try:
         paths = {name: root / name for name in (*STATIC_FILES, 'catalog.json', 'remote_weapons.json', 'tactics.json')}
+        if (root / 'unit_forms.json').exists():
+            paths['unit_forms.json'] = root / 'unit_forms.json'
         paths.update({name: root / source for name, source in DICE_FILES.items()})
         if battlefield_art:
             paths.update({f'Tokens/rendered/{name}.png': root / BATTLEFIELD_RENDER_DIR / f'{name}.png'
@@ -234,6 +240,7 @@ def prepare_assets(root, *, check=False):
         units = load_catalog(root)
         load_attacks(units, root)
         remote = load_remote_weapons(units, root)
+        forms = load_unit_forms(units, root)
         tactics = load_tactics(root)
         load_scenarios(root)
         toolchain = json.loads(subprocess.check_output(
@@ -270,7 +277,8 @@ def prepare_assets(root, *, check=False):
                     stamps[card['number']] = {'fingerprint': render_fingerprint(root, card, toolchain),
                         'sha256': source_digest(output / 'PNG' / f"{card['number']}.png")}
                 write_manifest(output / 'sources.json', stamps)
-        build_display_cache((*units.values(), *remote.values()), root, folder=UNIT_CARDS, preview_only=remote)
+        build_display_cache((*units.values(), *remote.values(), *forms.values()), root,
+                            folder=UNIT_CARDS, preview_only=remote.keys())
         build_display_cache(tactics.values(), root, folder=TACTICS_CARDS)
         output = publish_assets(root, cards, battlefield_art=True)
         return {'cards': len(cards), 'rendered': len(dirty),

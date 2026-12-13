@@ -86,7 +86,7 @@ class TouchScoreDialog(dialogs.ScoreDialog):
         dialogs.Dialog.__init__(self, app.root, 'Record Victory Points')
         self.app, self.player = app, player
         self.inputs, self.read_only = [], app.match.winner is not None
-        self.deployed_units = [[u for u in app.match.units if u.deployed and u.player == side] for side in range(2)]
+        self.deployed_units = [[u for u in app.match.units if u.operational and u.player == side] for side in range(2)]
         self.target_options, self.remote_choices = [], []
         self.phase = tk.StringVar(self.window, str(app.match.phase))
         self.points, self.note = tk.StringVar(self.window), tk.StringVar(self.window)

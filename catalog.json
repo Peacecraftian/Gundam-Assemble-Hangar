@@ -13,5 +13,17 @@
   "ST01-U03": {"name": "Gundam Barbatos Lupus Rex", "title": "Final Stand", "hp": 17, "vp": 10, "timeline": 2, "image": "img_card_front_st01-u03_en.webp"},
   "ST01-U04": {"name": "Char’s Zaku II", "title": "Fast Encounter", "hp": 12, "vp": 7, "timeline": 2, "image": "img_card_front_st01-u04_en.webp"},
   "ST01-U05": {"name": "Gundam Epyon (EW)", "title": "Crimson Cataclysm", "hp": 15, "vp": 9, "timeline": 3, "image": "img_card_front_st01-u05_en.webp"},
-  "ST01-U06": {"name": "Gundam Vidar", "title": "Cold Justice", "hp": 13, "vp": 7, "timeline": 1, "image": "img_card_front_st01-u06_en.webp"}
+  "ST01-U06": {"name": "Gundam Vidar", "title": "Cold Justice", "hp": 13, "vp": 7, "timeline": 1, "image": "img_card_front_st01-u06_en.webp"},
+  "DX01-U01": {"name": "Gundam", "title": "Committed to the End", "hp": 12, "vp": 8, "timeline": 4, "image": "img_card_front_dx01-u01_en.webp"},
+  "DX01-U02": {"name": "Guncannon", "title": "Bastion of Fire", "hp": 14, "vp": 8, "timeline": 2, "image": "img_card_front_dx01-u02_en.webp"},
+  "DX01-U03": {"name": "Guntank", "title": "Long-Range Support", "hp": 11, "vp": 7, "timeline": 3, "image": "img_card_front_dx01-u03_en.webp"},
+  "DX01-U04": {"name": "GM", "title": "Federation Backbone", "hp": 10, "vp": 6, "timeline": 1, "image": "img_card_front_dx01-u04_en.webp", "mass_produced": true},
+  "DX01-U05": {"name": "Ball", "title": "Tactical Pod", "hp": 10, "vp": 5, "timeline": 2, "image": "img_card_front_dx01-u05_en.webp", "mass_produced": true},
+  "DX01-U06": {"name": "White Base", "title": "Trojan Horse", "hp": 30, "vp": 15, "timeline": 5, "image": "img_card_front_dx01-u06_en.webp"},
+  "DX01-U07": {"name": "Zaku I", "title": "Early Prototype", "hp": 9, "vp": 5, "timeline": 1, "image": "img_card_front_dx01-u07_en.webp", "mass_produced": true},
+  "DX01-U08": {"name": "Rick Dom", "title": "Charging Bulwark", "hp": 12, "vp": 6, "timeline": 3, "image": "img_card_front_dx01-u08_en.webp", "mass_produced": true},
+  "DX01-U09": {"name": "Zeong", "title": "Zeon’s Final Weapon", "hp": 13, "vp": 9, "timeline": 3, "image": "img_card_front_dx01-u09_en.webp"},
+  "DX01-U10": {"name": "Zaku Minelayer", "title": "Minefield Architect", "hp": 12, "vp": 7, "timeline": 2, "image": "img_card_front_dx01-u10_en.webp"},
+  "DX01-U11": {"name": "Oggo", "title": "Last Reserves", "hp": 8, "vp": 5, "timeline": 2, "image": "img_card_front_dx01-u11_en.webp", "mass_produced": true},
+  "DX01-U12": {"name": "Musai", "title": "Light Cruiser", "hp": 20, "vp": 12, "timeline": 5, "image": "img_card_front_dx01-u12_en.webp"}
 }

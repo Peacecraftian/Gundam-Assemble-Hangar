@@ -104,7 +104,7 @@ class TouchTimelineAction(TouchBody, dialogs.TimelineActionDialog):
         touch_styles(app.root)
         self.app = app
         hint, apply, result = self.ACTIONS[action]
-        units = [unit for unit in app.match.units if unit.player == player and unit.deployed]
+        units = [unit for unit in app.match.units if unit.player == player and unit.operational]
         panel = self.touch_body(action, height=330)
         panel_heading(panel, f'P{player+1}', f'{app.match.players[player]} · Acting Unit').pack(fill='x', pady=(0, 10))
         self.choice = TouchLineup(panel, app)
@@ -133,6 +133,78 @@ class TouchTimelineAction(TouchBody, dialogs.TimelineActionDialog):
         self.show((980, 500))
 
 
+class AttackLineup(TouchLineup):
+    """The selected weapon controls how many portrait buttons can stay lit."""
+    def __init__(self, parent, app, actor):
+        super().__init__(parent, app)
+        self.actor = actor
+        self.selected = []
+        self.limit = 1
+        self.on_change = None
+        self.flags = []
+        self.terrain = {}
+        self.offsets = ttk.Frame(self, style='PanelFill.TFrame')
+        self.offsets.pack(fill='x')
+
+    def set_options(self, options):
+        super().set_options(options)
+        for index, button in enumerate(self.buttons):
+            flag = tk.IntVar(self, 0)
+            self.flags.append(flag)
+            button.configure(variable=flag, value=1)
+            self.terrain[index] = tk.StringVar(self, '0')
+
+    def set_weapon(self, weapon):
+        self.limit = weapon.target_limit
+        if self.limit == 2 and not self.actor.energy:
+            self.limit = 1
+        self.selected = self.selected[:self.limit]
+        self.refresh_selection()
+
+    def current(self, index=None):
+        if index is None:
+            return self.index
+        self.selected = [index] if 0 <= index < len(self.options) else []
+        self.refresh_selection()
+
+    def choose(self, index):
+        if not 0 <= index < len(self.options):
+            return 'break'
+        if self.limit == 1:
+            self.selected = [index]
+        elif index in self.selected:
+            self.selected.remove(index)
+        elif len(self.selected) < self.limit:
+            self.selected.append(index)
+        self.refresh_selection()
+        return 'break'
+
+    def refresh_selection(self):
+        self.index = self.selected[0] if self.selected else -1
+        for i, flag in enumerate(self.flags):
+            flag.set(int(i in self.selected))
+            full = self.limit > 1 and len(self.selected) >= self.limit and i not in self.selected
+            self.buttons[i].state(['disabled'] if full else ['!disabled'])
+        if self.limit == 1:
+            super().current(self.index)
+        else:
+            text = f"{len(self.selected)} selected · Tap a portrait again to remove it."
+            if self.actor is not None and self.limit == 2 and len(self.selected) == 2:
+                text = "2 selected · Saturated Fire will spend 1 Energy."
+            self.detail.configure(text=text)
+        for child in self.offsets.winfo_children():
+            child.destroy()
+        if self.actor is not None and len(self.selected) > 1 and 'Disarm' in self.actor.statuses:
+            for i in self.selected:
+                line = ttk.Frame(self.offsets, style='PanelFill.TFrame')
+                line.pack(fill='x', pady=2)
+                ttk.Label(line, text=f'{self.options[i][0].label} · Terrain Accuracy',
+                          style='TouchScore.PanelMuted.TLabel').pack(side='left')
+                Stepper(line, self.terrain[i], -99, 99).pack(side='right')
+        if self.on_change:
+            self.on_change()
+
+
 class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
     def __init__(self, parent, *, unit=None, profiles=(), selected=None, app=None):
         dialogs.Dialog.__init__(self, parent, 'Attack Roll' if unit else 'Roll D10s')
@@ -141,7 +213,7 @@ class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
         self.revision = app.revision if app is not None else None
         self.targets = []
         self.strength = tk.StringVar(self.window, '0' if unit else '1')
-        self.accuracy = tk.StringVar(self.window, '0')
+        self.accuracy = tk.StringVar(self.window, str((selected or profiles[0]).accuracy if profiles else 0))
         self.pool = tk.StringVar(self.window)
         self.weapon_index = tk.IntVar(self.window, profiles.index(selected) if selected else 0)
         panel = self.touch_body('Attack Roll' if unit else 'Roll D10s', height=650 if unit else 220, width=900 if unit else 560)
@@ -162,6 +234,8 @@ class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
                     self.initial_focus = weapon_button
             self.printed = ttk.Label(panel, style='TouchScore.PanelMuted.TLabel')
             self.printed.pack(anchor='w', pady=(0, 12))
+            self.modifier_controls(panel, style='TouchActionChoice.TRadiobutton',
+                                   label='TouchScore.PanelMuted.TLabel').pack(fill='x')
             self.upgrades = tk.StringVar(self.window, str(unit.strength))
         fields = ttk.Frame(panel, style='PanelFill.TFrame')
         fields.pack(fill='x', pady=(0, 12))
@@ -178,15 +252,17 @@ class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
         ttk.Label(panel, textvariable=self.pool, style='TouchScore.PanelMuted.TLabel').pack(anchor='w', pady=(0, 10))
         if unit:
             self.upgrades.trace_add('write', self.update_pool)
-            ttk.Label(panel, text='Check range and line of sight at the table before declaring.',
-                      style='TouchScore.PanelMuted.TLabel', wraplength=850).pack(fill='x', pady=(0, 12))
+            self.target_hint = ttk.Label(panel, text='',
+                      style='TouchScore.PanelMuted.TLabel', wraplength=850)
+            self.target_hint.pack(fill='x', pady=(0, 12))
         if unit and app is not None:
-            self.targets = [target for target in app.match.units if target.deployed and target.player != unit.player]
-            ttk.Label(panel, text='TARGET', style='TouchAction.Panel.FieldLabel.TLabel').pack(anchor='w')
+            self.targets = [target for target in app.match.units if target.operational and target.player != unit.player]
+            ttk.Label(panel, text='TARGETS', style='TouchAction.Panel.FieldLabel.TLabel').pack(anchor='w')
             self.targets.append(GARRISON)
-            self.target_choice = TouchLineup(panel, app)
+            self.target_choice = AttackLineup(panel, app, unit)
             self.target_choice.set_options([(target, None) for target in self.targets])
             self.target_choice.pack(fill='x', pady=(6, 10))
+            self.target_choice.on_change = self.update_pool
             if len(self.targets) <= 2:
                 self.target_choice.current(0)
             ttk.Label(panel, text='Declaring pays the weapon TL before rolling. Undo takes back the whole attack.',
@@ -197,8 +273,35 @@ class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
             self.roll_button.state(['disabled'])
         self.window.bind('<Return>', lambda e: self.roll())
         self.strength.trace_add('write', self.update_pool)
-        self.update_pool()
+        if unit:
+            self.weapon_index.trace_add('write', self.weapon_changed)
+            self.weapon_changed()
+        else:
+            self.update_pool()
         self.show((980, 940 if len(self.targets) > 3 else 840) if unit else (650, 400))
+
+    def weapon_changed(self, *_):
+        super().weapon_changed()
+        if self.app is not None:
+            self.target_choice.set_weapon(self.attack())
+
+    def update_pool(self, *_):
+        super().update_pool()
+        if not self.unit:
+            return
+        weapon = self.attack()
+        hint = weapon.targeting_hint
+        if self.spend.get() and weapon.energy_option == "long_range":
+            hint = "Long Range Assault · Choose one enemy within Range 7. Ignore line of sight."
+        if weapon.target_mode == "saturated" and not self.unit.energy:
+            hint = "Saturated Fire unavailable · A second target requires 1 Energy."
+        self.target_hint.configure(text=hint)
+
+    def selected_targets(self):
+        lineup = self.target_choice
+        ids = [self.targets[i].id for i in lineup.selected]
+        offsets = [lineup.terrain[i].get() for i in lineup.selected] if len(ids) > 1 else None
+        return ids, offsets
 
     def create_tray(self, *args, **kwargs):
         from .status_rules import StatusDiceTray

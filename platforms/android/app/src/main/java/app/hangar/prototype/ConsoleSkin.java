@@ -87,6 +87,30 @@ final class ConsoleSkin {
         t.setText(text);t.setGravity(Gravity.CENTER);t.setSingleLine();t.setEllipsize(TextUtils.TruncateAt.END);return t;
     }
     private static final java.util.Map<String,Drawable.ConstantState> artwork=new java.util.HashMap<>();
+    static Drawable portrait(Context context, com.chaquo.python.PyObject unit) {
+        com.chaquo.python.PyObject card=unit.get("card");
+        String id=card.get("number").toString();
+        String file="portraits/"+id+".webp";
+        Drawable.ConstantState cached=artwork.get(file);
+        if(cached!=null)return cached.newDrawable().mutate();
+        // New releases ship with printed fronts even when no dedicated portrait exists.
+        try(InputStream in=context.getAssets().open(file)){
+            Drawable portrait=Drawable.createFromStream(in,file);
+            artwork.put(file,portrait.getConstantState());
+            return portrait;
+        } catch(IOException missing) {
+            try(InputStream in=context.getAssets().open(card.get("image").toString())) {
+                Bitmap front=BitmapFactory.decodeStream(in);
+                float center=id.equals("DX01-U09A")?.659f:.69f;
+                int width=Math.round(front.getWidth()*.21f);
+                int height=Math.round(front.getHeight()*.21f);
+                Bitmap face=Bitmap.createBitmap(front,Math.round(front.getWidth()*center)-width/2,0,width,height);
+                Drawable portrait=new BitmapDrawable(context.getResources(),face);
+                artwork.put(file,portrait.getConstantState());
+                return portrait;
+            } catch(IOException e) {throw new IllegalStateException(file,e);}
+        }
+    }
     static Drawable art(Context c,String file) {
         Drawable.ConstantState cached=artwork.get(file);
         if(cached!=null)return cached.newDrawable().mutate();

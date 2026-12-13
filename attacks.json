@@ -32,7 +32,7 @@
   ],
   "PA01-U03": [
     {"name": "120mm Low-Recoil Cannons", "timeline": 2, "range": 4, "strength": 2, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Quadruple Bop Missile", "timeline": 3, "range": "SP", "strength": 5, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "Quadruple Bop Missile", "timeline": 3, "range": "SP", "strength": 5, "target_mode": "area", "critical_damage": 1, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "ST01-U01": [
     {"name": "Vulcan Guns", "timeline": 2, "range": 2, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
@@ -57,5 +57,52 @@
   "ST01-U06": [
     {"name": "Handguns", "timeline": 3, "range": 2, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
     {"name": "Burst Saber", "timeline": 4, "range": 1, "strength": 8, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+  ],
+  "DX01-U01": [
+    {"name": "Beam Rifle", "timeline": 2, "range": 3, "strength": 4, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Hyper Bazooka", "timeline": 4, "range": 4, "strength": 7, "strength_rule": "high_vp", "critical_damage": 1, "critical_cap": 4, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+  ],
+  "DX01-U02": [
+    {"name": "240mm Low-Recoil Cannon", "timeline": 2, "range": 3, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Beam Rifle", "timeline": 3, "range": 3, "strength": 4, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+  ],
+  "DX01-U03": [
+    {"name": "Quadruple Bop Missile", "timeline": 2, "range": "SP", "strength": 3, "target_mode": "area", "critical_damage": 1, "strength_rule": "entrenched", "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "120mm Low-Recoil Cannons", "timeline": 4, "range": 4, "strength": 7, "strength_rule": "entrenched", "energy_option": "long_range", "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+  ],
+  "DX01-U04": [
+    {"name": "Beam Spray Gun", "timeline": 2, "range": 3, "strength": 2, "accuracy": 1, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Beam Saber", "timeline": 3, "range": 1, "strength": 6, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+  ],
+  "DX01-U05": [
+    {"name": "180mm Cannon", "timeline": 2, "range": 3, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]}
+  ],
+  "DX01-U06": [
+    {"name": "2-Barrel Main Guns", "timeline": 5, "range": 5, "strength": 10, "critical_damage": 1, "critical_cap": 4, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]}
+  ],
+  "DX01-U07": [
+    {"name": "Knuckle Shield", "timeline": 2, "range": 1, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Zaku Bazooka", "timeline": 3, "range": 3, "strength": 5, "critical_damage": 1, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+  ],
+  "DX01-U08": [
+    {"name": "Heat Saber", "timeline": 2, "range": 1, "strength": 4, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Giant Bazooka", "timeline": 4, "range": 4, "strength": 7, "critical_damage": 1, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+  ],
+  "DX01-U09": [
+    {"name": "Waist Mega Particle Cannon", "timeline": 2, "range": 2, "strength": 4, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Arm Mega Particle Cannon", "timeline": 4, "range": "SP", "strength": 6, "target_mode": "area", "critical_damage": 1, "energy_option": "arm_boost", "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+  ],
+  "DX01-U09A": [
+    {"name": "Head Mega Particle Cannon", "timeline": 2, "range": 3, "strength": 4, "accuracy": 1, "critical_damage": 2, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]}
+  ],
+  "DX01-U10": [
+    {"name": "Heat Hawk", "timeline": 2, "range": 1, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Machine Gun", "timeline": 3, "range": 3, "strength": 5, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+  ],
+  "DX01-U11": [
+    {"name": "120mm Machine Gun", "timeline": 2, "range": 3, "strength": 3, "target_mode": "saturated", "bounds": [0.01875, 0.322751, 0.4775, 0.421517]}
+  ],
+  "DX01-U12": [
+    {"name": "Twin Mega Particle Gun", "timeline": 5, "range": 5, "strength": 13, "strength_rule": "carrier", "critical_damage": 1, "critical_cap": 4, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]}
   ]
 }

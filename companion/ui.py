@@ -10,7 +10,7 @@ from .board import Timeline, fit_text
 from .card_panel import PLATE, install_card_styles
 from .touch_cards import TouchCardPreview as CardPreview, TouchHangar as Hangar
 from .battlefield import BattlefieldScreen
-from .catalog import ROUNDS, load_remote_weapons, load_tactics
+from .catalog import ROUNDS, load_remote_weapons, load_tactics, load_unit_forms
 from Video.playback import DeploymentOverlay
 from .dialogs import (
     Dialog, SetupScreen, show_card, show_finish, show_history, spinner,
@@ -51,6 +51,7 @@ class Companion:
         self.catalog = catalog
         self.attacks = load_attacks(catalog)
         self.remote_weapons = load_remote_weapons(catalog)
+        self.unit_forms = load_unit_forms(catalog)
         self.tactics = load_tactics()
         self.store = store
         self.match, self.revision = store.load()
@@ -362,7 +363,7 @@ class Companion:
         self.other_phases_button = ttk.Button(
             header, style="Timeline.Card.Compact.TButton",
             command=lambda: self.show_other_phases(
-                [unit for unit in self.match.units if unit.phase != self.match.phase]),
+                [unit for unit in self.match.timeline_units if unit.phase != self.match.phase]),
         )
         self.other_phases_button.pack(side="right")
         self.timeline_hint = ttk.Label(header, style="Timeline.RailMeta.TLabel")
@@ -377,7 +378,7 @@ class Companion:
         if match.winner is None:
             hint += "  /  Drag within a lane  ·  Scroll crowded stacks"
         self.timeline_hint.configure(text=hint)
-        other = sum(unit.phase != match.phase for unit in match.units)
+        other = sum(unit.phase != match.phase for unit in match.timeline_units)
         self.other_phases_button.configure(text=f"Other Phases ({other})")
 
     def can_refresh_console(self, previous):
@@ -389,8 +390,8 @@ class Companion:
         for field in ("players", "scenario", "scenario_id", "phases", "winner"):
             if getattr(previous, field) != getattr(match, field):
                 return False
-        return ([(u.id, u.player, u.slot, u.card) for u in previous.units]
-                == [(u.id, u.player, u.slot, u.card) for u in match.units])
+        return ([(u.id, u.player, u.slot, u.original_card or u.card) for u in previous.units]
+                == [(u.id, u.player, u.slot, u.original_card or u.card) for u in match.units])
 
     def refresh_console(self, previous):
         """Refresh changed match data without tearing down the console or its art."""
@@ -407,7 +408,7 @@ class Companion:
             self.round_label.configure(text=f"Round {match.round:02d}")
             for direction, button in ((-1, self.previous_round), (1, self.next_round)):
                 button.state(["disabled"] if match.adjacent_cursor(direction) is None else ["!disabled"])
-        position = lambda unit: (unit.phase, unit.round, unit.stack)
+        position = lambda unit: (unit.phase, unit.round, unit.stack, unit.disabled, unit.card.number)
         if cursor_changed or any(position(a) != position(b) for a, b in zip(previous.units, match.units)):
             self.track.draw()
         self.refresh_timeline_header()
@@ -420,6 +421,8 @@ class Companion:
             self.player_hangars[side].draw()
         if any(unit.id == self.selected_id for unit in changed):
             self.preview.draw()
+        elif bool(previous.pending_attack) != bool(match.pending_attack):
+            self.preview.refresh_ability()
         self.undo_button.state(["!disabled"] if self.store.can_undo() else ["disabled"])
 
     def show_stack(self, units):
@@ -494,22 +497,16 @@ class Companion:
     def open_unit(self, unit_id=None):
         if unit_id is not None:
             self.select_unit(unit_id)
+        if self.selected_unit().disabled:
+            self.view_card()
+            return
         UnitDialog(self, self.selected_unit())
 
     def deploy_unit(self, unit_id):
         if self.match.winner is not None or self.match.unit(unit_id).deployed:
             return
 
-        unit = self.match.unit(unit_id)
-        dialog = Dialog(self.root, 'Deploy Unit')
-        ttk.Label(dialog.body, text=f'{unit.label} · Deploy from Reserve', style='Panel.TLabel').pack(padx=12, pady=10)
-        def blocked():
-            if self.edit(lambda draft: draft.blocked_deployment(unit_id), dialog.window):
-                dialog.window.destroy()
-                self.announce('●  Blocked deployment · +1 Energy / TL +2 · remains in Reserve')
-        ttk.Button(dialog.body, text='Deployment and Advance blocked · Energize', command=blocked).pack(padx=12, pady=8)
-        dialog.buttons('Deploy', lambda: (dialog.window.destroy(), self._complete_deployment(unit_id)))
-        dialog.show()
+        self._complete_deployment(unit_id)
 
     def _complete_deployment(self, unit_id):
         # A newly selected unit also changes the Timeline highlight.
@@ -519,6 +516,9 @@ class Companion:
 
     def play_hangar_transition(self, unit_id, *, with_clip):
         hangar = self.player_hangars[self.match.unit(unit_id).player]
+        unit = self.match.unit(unit_id)
+        if with_clip and unit.fueled:
+            self.announce(f"●  {unit.label} · Fueled · +1 Energy")
         self.deployment.play(hangar, with_clip=with_clip)
 
     def adjust_unit_counter(self, counter, delta):
@@ -553,7 +553,7 @@ class Companion:
                   on_attack=lambda parent, profile: self.open_attack(profile, parent=parent))
 
     def attack_profiles(self, unit):
-        if self.match.winner is None and unit.deployed:
+        if self.match.winner is None and unit.operational:
             return self.attacks.get(unit.card.number, ())
         return ()
 

@@ -80,7 +80,7 @@ final class ConsoleMenus {
 
     void otherPhases() {
         ArrayList<PyObject> other=new ArrayList<>();
-        for(PyObject u:host.match().get("units").asList()) if(integer(u,"phase")!=phase()) other.add(u);
+        for(PyObject u:host.match().get("timeline_units").asList()) if(integer(u,"phase")!=phase()) other.add(u);
         other.sort(java.util.Comparator.<PyObject>comparingInt(u->integer(u,"phase")).thenComparingInt(u->integer(u,"round"))
                 .thenComparingInt(u->integer(u,"player")).thenComparingInt(u->integer(u,"stack")));
         String[] labels=new String[other.size()];
@@ -116,12 +116,14 @@ final class ConsoleMenus {
     private ServiceBay bay;
     void service(){openService(null);}
     void openService(android.os.Bundle draft){
+        if(host.unit().get("disabled").toBoolean())return;
         bay=new ServiceBay(host,this);bay.setOnDismissListener(d->bay=null);bay.show();bay.restore(draft);
     }
     android.os.Bundle bayDraft(){return bay!=null && bay.isShowing()?bay.draft():null;}
     void closeService(){if(bay!=null)bay.dismiss();}
 
     void schedule() {
+        if(host.unit().get("disabled").toBoolean())return;
         PyObject u=host.unit();
         int id=host.selectedId();
         ConsoleForm f=new ConsoleForm(host);
@@ -210,7 +212,7 @@ final class ConsoleMenus {
             }
             @Override public boolean onSingleTapConfirmed(android.view.MotionEvent e){
                 if(touchedUnit!=host.selectedId())return true;
-                if(host.active() && host.unit().get("deployed").toBoolean()){
+                if(host.active() && host.unit().get("operational").toBoolean()){
                     float x=e.getX(),y=e.getY();
                     int index=art.weaponAt(x,y);
                     if(index>=0 && index==downWeapon){
@@ -260,13 +262,13 @@ final class ConsoleMenus {
             PyObject w=host.read("systems",host.selectedId()).asList().get(0);
             TextView supply=ConsoleSkin.title(host,w.get("name")+" · "+(host.unit().get("remote_weapon_hp").asMap().isEmpty()?"In supply":"Deployed"),14);
             footer.addView(supply,new LinearLayout.LayoutParams(0,-1,1));
-            if(host.active() && host.unit().get("deployed").toBoolean()){
+            if(host.active() && host.unit().get("operational").toBoolean()){
                 Button rws=ConsoleSkin.button(host);ConsoleSkin.primary(rws);
                 rws.setText(remoteLabel());rws.setOnClickListener(v->{d.dismiss();remoteShortcut();});
                 footer.addView(rws,host.dp(122),host.dp(48));
             }
         }
-        if(unitCard && host.active() && host.unit().get("deployed").toBoolean()){
+        if(unitCard && host.active() && host.unit().get("operational").toBoolean()){
             Button attack=ConsoleSkin.button(host);attack.setText("Attack");
             attack.setOnClickListener(v->{d.dismiss();host.beginAttack(0);});footer.addView(attack,host.dp(122),host.dp(48));
         }
@@ -279,7 +281,7 @@ final class ConsoleMenus {
         art.setContentDescription(card.get("name")+" full card");
         art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         if(unitCard){
-            List<PyObject> weapons=host.active() && host.unit().get("deployed").toBoolean()
+            List<PyObject> weapons=host.active() && host.unit().get("operational").toBoolean()
                     ?host.read("attacks",host.selectedId()).asList():java.util.Collections.emptyList();
             art.setWeapons(weapons);
             if(!weapons.isEmpty()){

@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from companion.artwork import PhotoCache
-from companion.catalog import load_catalog
+from companion.catalog import load_catalog, load_unit_forms
 from companion.match import Match, GARRISON_RESCUE, GARRISON_DEFEAT, UNIT_DEFEAT
 from companion.theme import setup_theme
 from companion.touch_scores import TouchScoreDialog
@@ -80,6 +80,30 @@ class TouchScoreTests(unittest.TestCase):
             self.assertEqual(self.app.match.unit(2).round, before + (2 if reason == GARRISON_RESCUE else 0))
         self.assertEqual(self.app.match.total(0), 4)
         self.assertEqual(len(self.actions), 2)
+
+    def test_zeong_can_cancel_or_escape_before_manual_defeat(self):
+        catalog = load_catalog()
+        self.app.match = Match.new(["Blue", "Red"], "", 2, [["ST01-U01"], ["DX01-U09"]], catalog)
+        self.app.match.deploy_unit(2)
+        self.app.match.unit(2).energy = 1
+        d = self.open(UNIT_DEFEAT)
+        d.targets.current(0)
+        d.set_target_points()
+        head = load_unit_forms(catalog)["DX01-U09A"]
+        with patch("companion.dialogs.ask_emergency_escape", side_effect=[None, head]):
+            d.record()
+            self.assertEqual(self.actions, [])
+            d.record()
+        self.assertEqual(self.app.match.unit(2).card.number, head.number)
+        self.assertEqual(self.app.match.total(0), 0)
+        self.app.deployment.play_defeat.assert_not_called()
+        d = self.open(UNIT_DEFEAT)
+        d.targets.current(0)
+        d.set_target_points()
+        d.record()
+        self.assertEqual(self.app.match.total(0), 9)
+        self.assertEqual(self.app.match.unit(2).card.number, "DX01-U09")
+        self.app.deployment.play_defeat.assert_called_once()
 
     def test_reason_switch_to_defeat_clears_allied_selection(self):
         d = self.open(GARRISON_RESCUE)

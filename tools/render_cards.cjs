@@ -34,11 +34,17 @@ async function render(page, output, kind, number, source, baseURL) {
     if (svg.localName !== 'svg') throw new Error('Unreadable SVG master');
     const { x, y, width, height } = svg.viewBox.baseVal;
     const [sourceWidth, sourceHeight] = sourceSize;
-    const masterHeight = kind === 'tactics' && sourceWidth === 746 && sourceHeight === 1043
-      ? 1044
-      : sourceHeight;
-    if (x || y || width !== sourceWidth || height !== masterHeight) {
-      throw new Error(`Expected SVG viewBox 0 0 ${sourceWidth} ${masterHeight}`);
+    // DX01 omits one bottom pixel in its WEBPs. Preserve the standard Unit template.
+    let masterWidth = sourceWidth, masterHeight = sourceHeight;
+    if (kind === 'unit' && sourceWidth === 800 && sourceHeight === 566) masterHeight = 567;
+    if (kind === 'tactics' && sourceWidth === 746 && sourceHeight === 1043) masterHeight = 1044;
+    // A second DX01 Tactics export is one pixel narrower and two pixels shorter.
+    if (kind === 'tactics' && sourceWidth === 745 && sourceHeight === 1042) {
+      masterWidth = 746;
+      masterHeight = 1044;
+    }
+    if (x || y || width !== masterWidth || height !== masterHeight) {
+      throw new Error(`Expected SVG viewBox 0 0 ${masterWidth} ${masterHeight}`);
     }
     if (!svg.querySelector('text')) throw new Error('SVG master must contain editable text');
     for (const image of svg.querySelectorAll('image')) {
@@ -160,6 +166,13 @@ async function main() {
   const allowed = new Map();
   const originals = new Map();
   const units = kind === 'unit' ? JSON.parse(await readFile(join(project, 'catalog.json'), 'utf8')) : {};
+  if (kind === 'unit') {
+    const forms = await readFile(join(project, 'unit_forms.json'), 'utf8').catch(error => {
+      if (error.code === 'ENOENT') return '{}';
+      throw error;
+    });
+    Object.assign(units, JSON.parse(forms));
+  }
   for (const number of numbers) {
     const suffix = `${number.toLowerCase()}_en.webp`;
     const sources = files.filter(file => [`img_card_${suffix}`, `img_card_front_${suffix}`].includes(file.toLowerCase()));
