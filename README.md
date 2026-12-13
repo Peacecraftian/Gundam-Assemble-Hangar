@@ -1,131 +1,159 @@
 # Gundam Assemble Hangar
 
-An unofficial companion for playing **Gundam Assemble with physical miniatures**. Assemble squads, set up the battlefield, track both players' units and Victory Points, and roll attacks together on a laptop, touch PC, or landscape Android tablet. Cards, scenarios, dice, and saves work offline.
+An unofficial, offline companion for playing **Gundam Assemble with physical miniatures**. Share one Windows PC or Android tablet at the table to build squads, track activations and Victory Points (VP), and roll attacks. Use the miniatures and map to check movement, range, and line of sight.
 
-**[Download v1.4.0](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.0)** · [Windows](#windows) · [Android](#android) · [Playing a match](#playing-a-match) · [Build from source](docs/DEVELOPMENT.md)
+**[Download v1.4.0](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.0)** · [Install and update](#install-and-play) · [Play a match](#playing-a-match) · [Resolve an attack](#attacks-and-actions) · [Build from source](docs/DEVELOPMENT.md)
 
-![Windows Match Console with mirrored touch action buttons, portrait Timeline tokens, HP and Energy bars, and central Unit Card controls](docs/screenshots/match-console.png)
+![Windows Match Console in round 4. Blue leads 7–5, Gundam and Zeong share the active round, and Gundam’s card is selected.](docs/screenshots/match-console.png)
+
+**New in v1.4.0** — The Graphite Bridge redesign of the Match Console pairs amber VP displays with raised action keys and a graduated Timeline. DX01 adds **12 starting units**, **Zeong Head** as an alternate form, and **36 Tactics Cards**. Hangar now handles multi-target attacks, repairs, and more printed abilities. See the [DX01 unit guide](docs/DX01_RULES_REVIEW.md) and [Tactics notes](docs/DX01_TACTICS_REVIEW.md).
 
 ## Install and play
 
+| Download | Best for | How to start |
+| --- | --- | --- |
+| [Windows x64 standalone](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.0/Gundam-Assemble-Hangar-v1.4.0-Windows-x64-Standalone.zip) | Playing directly on a PC or laptop | Extract the ZIP and open `Gundam Assemble Hangar/Gundam Assemble Hangar.exe`. |
+| [Windows x64 full station](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.0/Gundam-Assemble-Hangar-v1.4.0-Windows-x64.zip) | A dedicated table with a fullscreen launcher, December rulebook, play guide, and demo scenario | Extract the ZIP, open `Gundam-Station/Launcher/Hangar.Launcher.exe`, and choose **Enter Hangar**. |
+| [Android APK](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.0/Gundam-Assemble-Hangar-v1.4.0-Android.apk) | A landscape tablet running Android 7.0 or later on ARM64 or x86-64 | Open the APK on the tablet. If prompted, allow installation from the browser or file manager you used. |
+
+[Release notes](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.0) · [SHA-256 checksums](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.0/SHA256SUMS.txt)
+
 ### Windows
 
-For the smallest install, extract **Gundam-Assemble-Hangar-v1.4.0-Windows-x64-Standalone.zip** and open **Gundam Assemble Hangar/Gundam Assemble Hangar.exe**. Keep the folder together. Standalone saves live in `%LOCALAPPDATA%\Gundam Assemble Companion` separately from station saves.
+Keep the extracted folder together. Click either screw in the top bar to toggle fullscreen. **Esc** restores windowed mode. In the full station, closing Hangar returns you to the launcher. Choose **Maintenance → Return to desktop** to exit.
 
-For the full station, download **Gundam-Assemble-Hangar-v1.4.0-Windows-x64.zip**, choose **Extract All**, and open **Gundam-Station/Launcher/Hangar.Launcher.exe**. Tap **Enter Hangar** to launch fullscreen. The ZIP includes the terminal launcher, game, required runtimes, and three local rules PDFs.
+**Keep your save when updating.** Standalone and station installations use separate saves.
 
-Either header screw toggles Hangar fullscreen. **Esc** restores window mode. Close Hangar to return to the terminal, or use **Maintenance → Return to desktop** to leave the launcher. The included README explains optional startup at Windows sign-in.
-
-Station saves live in **Gundam-Station/Data**. When updating, close both programs, extract the new package into a new folder, and copy your existing **Data** folder into it. Keep the whole station folder together.
+- **Standalone** stores the match in `%LOCALAPPDATA%\Gundam Assemble Companion`. Extract the new version into a fresh folder and run it under the same Windows account.
+- **Full station** stores the match in `Gundam-Station/Data`. Close both programs, back up the entire `Data` folder, extract the new station into a fresh folder, and copy `Data` into it. Start the game through the launcher to use that save. See the [station guide](launcher/station/README.txt) for optional startup at sign-in.
 
 ### Android
 
-Download **Gundam-Assemble-Hangar-v1.4.0-Android.apk** on your tablet and open it. If Android asks, allow installation from the browser or file manager you used. The APK supports Android 7.0 or later on ARM64 and x86-64 devices and opens in landscape.
+Install v1.4.0 over the official v1.3.1 app to keep your match and custom scenarios. **Uninstalling removes local data.** Earlier development builds may have a different signing key and reject an in-place update. Windows and Android saves are separate.
 
-Android has Mission Sortie, Battlefield, Match Console, Service Bay, and Tactics browsing. Saves belong to that installation. Keep the app installed to retain your match and custom scenarios when updating. Windows and Android maintain separate local matches.
-
-Earlier development APKs use a different signing key, so installing this release over one may require removing the development app and its local data.
-
-![Android Match Console on the landscape tablet](docs/screenshots/android-match-console.png)
+![Android Match Console in landscape with Zeong selected, two units stacked in round 3, and the Dice tray button along the bottom.](docs/screenshots/android-match-console.png)
 
 ## Playing a match
 
-1. In **Mission Sortie**, enter player names, choose an optional scenario, and assemble both squads from published cards. Full-art variants appear during selection. Drag units into the Windows squads and reorder their slots. Duplicate cards are permitted for Mass Produced units.
-2. Open **Battlefield** for the selected scenario's map, mission briefing, terrain and token placements.
-3. Return to **Match Console** and deploy units as their activations arrive. Both VP totals, Timeline lanes and Hangars stay visible. Drag Timeline tokens between rounds, use **Other Phases** for later activations, and open **Service Bay** for exact scheduling and stack order.
-4. Use the action buttons beside the acting player's VP total. Tap the VP number for a manual adjustment. **VP History** shows recorded awards, and **Finish Match** handles final totals and the last-to-act tiebreaker.
+1. **Build your squads in Mission Sortie.** Enter both names, choose an optional scenario and the number of phases, then add units by name or card number. On Windows, drag cards into a squad and reorder them. On Android, use **Add unit to Blue** or **Add unit to Red**. Only cards marked **Mass Produced** can appear more than once in the same squad.
+2. **Start the match.** Open [Battlefield](#battlefield-and-custom-scenarios) to read the mission briefing and set up the physical map.
+3. **Follow the Timeline.** The amber frame marks the current round across both players’ lanes. Deploy a unit when it activates. Drag its token within its lane to reschedule it, scroll a crowded stack, or open **Other Phases** to find units outside the current phase.
+4. **Record actions and scores.** Use the action keys beside the acting player’s score. Tap the VP display for a manual adjustment and **VP History** to review awards. At **Finish Match**, the higher total wins. If tied, select the player who acted last.
 
-The app autosaves edits and keeps the last 20 Undo entries across restarts. Starting a replacement match asks for confirmation.
+Hangar autosaves match edits and keeps up to 20 **Undo** entries across restarts. Starting a replacement match asks for confirmation.
 
-![Mission Sortie with full-art unit inspection and both squads](docs/screenshots/mission-sortie.png)
+![Mission Sortie with the catalog filtered to DX01, Gundam’s full-art card, and two squads ready for Operation Lockdown.](docs/screenshots/mission-sortie.png)
 
-## Built for touch at the table
+### Unit controls and Service Bay
 
-- Larger, player-colored action buttons and portrait target selectors make units easier to identify.
-- HP and Energy bars appear in the Hangars and highlighted card. Use the card header's **− / +** controls for adjustments.
-- Tap Strength, Speed, and Shield upgrade icons to increase their counts, cycling back to zero after eight. Status icons toggle Disarm, Fracture, and Slow.
-- **Service Bay** provides larger upgrade controls, individual Shield states, and tap choices for Phase, round and stack position.
-- Windows text fields open an on-screen keyboard for player names, searches and notes. Android uses its system keyboard.
-- Tactics supports touch scrolling and card inspection. On Windows, double-tap the enlarged card artwork to close it.
+Select a unit in a Hangar or on the Timeline to bring its card to the center. Use **−** and **+** above the card to adjust HP and Energy. Tap a Strength, Speed, or Shield icon to add an upgrade. The count cycles from eight back to zero. The opposite rail toggles Disarm, Fracture, and Slow.
 
-![Service Bay with Shield tokens, large upgrade controls and Timeline selectors](docs/screenshots/service-bay.png)
+Open **Service Bay** to set individual Shields, edit a unit’s state, or choose its phase, round, and position in a stack. On Windows, use **Save Unit** to apply edits.
+
+![Service Bay showing Gundam’s HP, Energy, one active Shield, and Timeline position in phase 1, round 4.](docs/screenshots/service-bay.png)
+
+<details>
+<summary>Remote Weapon Systems and alternate cards</summary>
+
+Select a deployed unit with a Remote Weapon System (RWS), then choose **Deploy RWS**. Track the system’s HP and defeat separately from the parent unit. On Android, the shortcut changes to **Manage RWS** after deployment.
+
+![Gundam Aerial’s enlarged card with BIT Stave in supply and the Deploy RWS button.](docs/screenshots/remote-weapons.png)
+
+On Windows, open Zeong’s **View Card** and choose **Zeong Head** to inspect its alternate form without changing the match.
+
+</details>
 
 ## Attacks and actions
 
-Tap a weapon's stat strip or **Attack** and choose an enemy unit or Garrison. Check the dice pool before entering any extra modifiers. **Declare & Roll** pays the printed weapon TL before rolling. Select individual dice for **Reroll Selected**, then review and **Apply Damage**.
+1. Tap a weapon’s stat strip or **Attack** on a deployed unit. Choose an enemy unit or Garrison. For an area attack, select every eligible target in the printed pattern.
+2. **Check the dice pool before adding modifiers.** Hangar includes upgrades and applicable printed bonuses. In the example below, Gundam’s Hyper Bazooka rolls **11 D10s**. Its 7 Strength gets +1 from an upgrade and +3 because Zeong is worth 9 VP.
+3. Choose **Declare & Roll** to pay the weapon’s Timeline (TL) cost once. Select individual dice to reroll, then resolve any prompted effects.
+4. Review damage and choose **Apply Damage** for one target or **Apply All** for a group. One **Undo** reverses the entire attack.
 
-**DX01 attack bonuses** are included in the displayed pool or Accuracy field. Gundam’s Hyper Bazooka gets +3 Strength against targets worth 9 VP or more, Musai gets +3 against Carriers, and GM’s Beam Spray Gun gets +1 Accuracy. Switching targets or weapons updates the bonus.
+| Gundam targeting Zeong | Guntank targeting two units |
+| --- | --- |
+| ![Hyper Bazooka pool of 11 D10s with the 9+ VP bonus included.](docs/screenshots/attack-bonus.png) | ![Quadruple Bop Missile with Zeong and Rick Dom selected in the attack preview.](docs/screenshots/attack-multi.png) |
 
-- **Guntank** asks whether it’s on or adjacent to an Objective. Choose **Yes** for +2 Strength on either weapon. Its Low-Recoil Cannons can also spend 1 Energy for Range 7 and ignore line of sight this activation.
-- **Zeong** can spend 1 Energy for +2 Strength on its Arm Mega Particle Cannon. This applies once to the whole roll, even with multiple targets.
+**Paused an attack?** Reopen **Attack** to resume a declared roll with its settled dice. Making a different match edit while the tray is closed ends the suspended attack and leaves the TL cost paid. For a free roll, use **Roll D10s** on Windows or **Dice tray** on Android.
 
-**Newtype Reflexes** is available after either DX01 Gundam attack roll. Select exactly two dice and tap **Newtype Reflexes · 1 Energy** to set them to criticals once per attack. If Disarm is pending, use Reflexes first. Disarm still rerolls every hit, including the changed dice, and blocks critical effects.
+<details>
+<summary>DX01 modifiers, multi-target attacks, and critical effects</summary>
 
-**DX01 critical effects** apply once per attack, even when Shields block every hit. The tray shows automatic Disarm, Slow, Fracture and Energy gains. Gundam’s Beam Rifle applies Fracture after damage. Resolve any Push shown in the tray on the tabletop.
+- **DX01 Guntank** gets +2 Strength when you confirm it is on or adjacent to an Objective. Spend 1 Energy on its Low-Recoil Cannons to reach Range 7 and ignore line of sight. Both Guntank printings support the Quadruple Bop Missile area attack.
+- **Zeong** can spend 1 Energy for +2 Strength on the Arm Mega Particle Cannon. The bonus applies once to the roll, even with several targets. For printed area patterns, ignore units and Garrisons when checking line of sight.
+- **Oggo’s Saturated Fire** spends 1 Energy when you declare a second target within Range 3. Review terrain Accuracy and damage adjustments for each target.
+- **Musai** gets +3 Strength against Carriers. **GM’s Beam Spray Gun** includes +1 Accuracy.
+- **Gundam’s Newtype Reflexes** lets you select exactly two dice and spend 1 Energy to turn them into criticals once per attack. Resolve it before Disarm. Disarm rerolls every hit, including changed dice, and blocks critical effects.
+- The tray accounts for Shields, Fracture, critical damage, and Energy gains. DX01 critical effects can trigger even if Shields block all hits. Gundam’s Beam Rifle applies Fracture after damage. Resolve Push on the map.
+- On a critical with **GM’s Beam Saber**, choose a target upgrade to destroy if available. **Rick Dom’s Giant Bazooka** prompts for that choice even on a miss. Removing an active Shield can change the damage preview.
+- **Wing Zero’s Zero System** treats natural rolls of 7–10 as criticals. The Twin Buster Rifle includes the critical damage bonus.
 
-When GM’s Beam Saber scores a critical, choose one of the target’s upgrades to destroy. Rick Dom’s Giant Bazooka requires that choice after rolling, even on a miss or before resolving Disarm. Removing an active Shield changes how much damage gets through. The tray skips the choice if the target has no upgrades.
+Players check positioning, movement, and remaining card effects at the table. Track extra attacks and altered TL costs manually.
 
-The damage preview includes printed critical damage bonuses, active Shields and Fracture. Resolve Disarm after other After Attack Roll abilities. Wing Zero's Zero System recognizes natural 7–10 as criticals, and its Twin Buster Rifle adds the appropriate critical damage bonus. Most defeated units award VP, return to Reserve, advance 2 TL, recover HP, and clear statuses while keeping Energy and Upgrades.
+</details>
 
-- **GM and Zaku I** (DX01) advance only 1 TL on defeat through Basic Model.
-- **Guntank** (DX01) gains 1 Energy through Fueled each time it deploys from Reserve, including after defeat. The Hangar and Service Bay both apply it automatically. Blocked deployment leaves it in Reserve and grants only the usual Energize reward.
-- **Zeong** can spend 1 Energy before defeat to become Zeong Head at 3 HP. It keeps its Timeline position and gives up no VP. The Head’s cannon includes +1 Accuracy and adds 2 damage once on a critical. Defeating the Head awards 9 VP and returns Zeong to Reserve through Vengeful Echo.
-- **White Base and Musai** award 15 and 12 VP respectively. Remove their Timeline tokens and leave the disabled Carriers on the board as deployment points.
-
-Closing the tray preserves the declared attack and settled dice. Reopen **Attack** to resume. One **Undo** reverses the declaration and its results. Making a different match edit while the tray is closed ends the suspended attack with its TL paid.
+### Scoring and deployment
 
 | Action | What Hangar records |
 | --- | --- |
-| Dash | Advances the acting unit 2 TL. |
-| Energize | Grants 1 Energy and advances the unit 2 TL. |
-| Garrison Rescue | Awards 2 VP and advances the rescuer 2 TL. |
-| Garrison attack | Uses the weapon's TL and defeats the 1-HP target for 2 VP if damage gets through. |
-| Garrison Defeat shortcut | Records a tabletop result. Enter only unpaid TL, defaulting to zero. |
-| Scenario Goal | Records the VP award you enter. |
-| Blocked deployment | Grants 1 Energy and advances 2 TL while staying in Reserve, when both deployment and a legal Advance are impossible. |
+| Dash | Advance 2 TL. |
+| Energize | Gain 1 Energy and advance 2 TL. |
+| Garrison Rescue | Gain 2 VP and advance 2 TL. Counts toward Ball’s repairs. |
+| Attack a Garrison | Pay the weapon’s TL. Earn 2 VP if damage defeats the 1-HP target. |
+| Garrison Defeat | Record a tabletop defeat for 2 VP. Enter only unpaid TL, which defaults to zero. |
+| Unit Defeat | Record a defeat resolved on the table and award the opposing player the unit’s VP. |
+| Scenario Goal | Record the VP award you enter. |
+| Blocked deployment | If deployment and a legal Advance are both impossible, stay in Reserve, gain 1 Energy, and advance 2 TL. |
 
-![Garrison Defeat animation above the highlighted Unit Card](docs/screenshots/garrison-defeat.png)
+<details>
+<summary>Defeats, Carriers, and Emergency Escape</summary>
+
+Most defeated units award their printed VP to the opponent, advance 2 TL, and return to Reserve at full HP. They lose statuses and keep Energy and upgrades.
+
+- **DX01 GM and Zaku I** advance only 1 TL on defeat through Basic Model.
+- **DX01 Guntank** gains 1 Energy through Fueled whenever it deploys from Reserve. A blocked deployment grants only the Energize reward.
+- **Zeong** can spend 1 Energy before defeat to become Zeong Head at 3 HP. It keeps its Timeline position and awards no VP. The Head’s cannon includes +1 Accuracy and adds 2 damage once on a critical. Defeating the Head awards 9 VP and returns Zeong to Reserve through Vengeful Echo.
+- **White Base and Musai** award 15 and 12 VP respectively. Hangar removes their Timeline tokens. Leave the disabled Carriers on the map as deployment points.
+
+</details>
 
 ### Repairing an ally
 
-Select a deployed **Ball** or **White Base** and tap **Ability**. Check the range on the table, choose a damaged ally and review the HP preview. **Apply Repair** spends 1 Energy without moving the Timeline token. Each Command is usable once per activation. Players track that limit at the table.
+Select a deployed **Ball** or **White Base**, tap **Ability**, and choose a damaged ally. Check the distance on the table, then review the HP preview. **Apply Repair** spends 1 Energy without moving the Timeline token. Track the once-per-activation limit at the table.
 
-- **Ball · Emergency Repairs** restores 1 HP per Garrison your side has rescued this match, within Range 3. Use **Garrison Rescue** to record each rescue. Manual VP edits do not count.
-- **White Base · Battlefield Assistance** restores 2 HP within 4 hexes.
+- **Ball · Emergency Repairs** restores 1 HP per Garrison your side has rescued this match, within Range 3. Use **Garrison Rescue** to record each rescue. Manual VP adjustments do not count.
+- **White Base · Battlefield Assistance** restores up to 2 HP within 4 hexes.
 
-Repairs stop at printed HP. **Undo** restores the ally’s HP and the acting unit’s Energy together.
+Repairs stop at printed HP. **Undo** restores both units’ previous values.
+
+<details>
+<summary>See a White Base repair preview</summary>
+
+![White Base spending 1 Energy to restore Gundam Aerial from 13 to 15 HP.](docs/screenshots/ability-repair.png)
+
+</details>
 
 ### Damage from abilities
 
-Select the deployed unit using the ability and tap **Ability** beside **Attack**. Choose the printed effect or use **Other ability** to enter base damage. Check the trigger and distance on the tabletop. For **Artillery Support**, select every eligible enemy from the same attack before applying damage once. For **Call to Arms**, pick the ally dealing the damage first. Musai pays the Energy.
+Select the acting unit, tap **Ability**, and choose the printed effect or **Other ability** for manual base damage. Check the trigger and distance on the table. For **Artillery Support**, select every eligible enemy from the same attack. For **Call to Arms**, choose the ally dealing the damage. Musai pays the Energy.
 
-**Judgement of Zeon** adds 1 damage automatically when Zeong or Zeong Head deals it. For another allied Zeon unit, confirm whether it’s within four hexes of the deployed Zeong. The preview applies the bonus before active Shields. Ability damage never triggers Fracture or consumes Disarm. **Undo** reverses the whole action, including any defeat and printed Energy cost.
-
-### Attacking several enemies
-
-Both Guntank printings support the **Quadruple Bop Missile** area attack. Zeong uses the **Arm Mega Particle Cannon**. Place the printed pattern on the table and tap every eligible enemy portrait in it. Ignore units and Garrisons when checking line of sight for the pattern. Oggo’s **Saturated Fire** spends 1 Energy when you declare a second target within Range 3.
-
-**Declare & Roll** pays the weapon TL once. Enter shared ability modifiers on the attack screen. After rerolls, review each target’s terrain Accuracy and damage adjustment. **Apply All** resolves the group together, including Shields, Fracture, defeat and Emergency Escape. One **Undo** reverses the whole attack.
-
-Players judge range, line of sight, terrain, movement and other card effects at the table. Extra attacks and altered TL costs require manual bookkeeping. **Roll D10s** provides a free dice tray. Remote Weapon Systems have their own deployment, HP and defeat controls.
-
-![Detailed Unit Card with Deploy RWS, Attack and Close controls](docs/screenshots/remote-weapons.png)
+**Judgement of Zeon** adds 1 damage automatically when Zeong or Zeong Head deals it. For another allied Zeon unit, confirm whether it is within four hexes of the deployed Zeong. The preview applies the bonus before active Shields. Ability damage never triggers Fracture or consumes Disarm. One **Undo** reverses the whole action.
 
 ## Battlefield and custom scenarios
 
-The bundled scenarios are **Operation Sleeping Leviathan**, **Operation Azure Fang**, **Operation Lockdown**, and **Operation Gravedigger**. The selected scenario reopens with your match.
+Choose **Operation Sleeping Leviathan**, **Operation Azure Fang**, **Operation Lockdown**, or **Operation Gravedigger**. Battlefield shows the briefing, terrain legend, and token placements for the selected mission.
 
-![Battlefield with the mission briefing, terrain legends and token placements](docs/screenshots/battlefield.png)
+![Operation Lockdown with its mission briefing, urban hex map, deployment edges, and terrain legend.](docs/screenshots/battlefield.png)
 
-Choose **New Scenario** or **Edit Mode** to paint elevation and Special Terrain, place tokens, and write the briefing. Terrain brushes support strokes with Undo and Redo. Water, Impassable Terrain, Debris Fields and Minovsky Particles sit above elevation, with their rules available when inspecting a hex. Objective flags number themselves in placement order.
+Choose **New Scenario** to start from scratch or edit a bundled scenario to make a custom copy. Paint elevation and special terrain, place tokens, and write the briefing. Objective flags number themselves in placement order. Choose from Desert, Jungle, Urban, Underwater, and Space palettes.
 
-Five palettes include Desert, Jungle, Urban, Underwater and Space, with sparse stars on Space ground tiles. Save custom scenarios locally or use **Import / Export** to share their JSON files. Editing an official scenario creates a custom copy.
+Save custom scenarios locally or use **Import** and **Export** to share them as JSON files.
 
 ## Tactics
 
-Search published Tactics Cards by name or card number and open a readable full-card view. Use physical decks and resolve card effects at the table.
+Search by card name or number, then select a result to see the full card. Try `DX01-T18` for *Dominion of Zeong*. On Windows, use **Clear** or press **Esc** to return to the card fan. Use your physical deck to track cards in hand and resolve their effects at the table.
 
-![Tactics browser and enlarged published card](docs/screenshots/tactics.png)
+![Tactics browser displaying the DX01 card Dominion of Zeong.](docs/screenshots/tactics.png)
 
 ## About the project
 
