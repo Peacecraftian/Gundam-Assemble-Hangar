@@ -2,6 +2,12 @@
 
 Touch-first Windows 11 launcher for Gundam Assemble Hangar. The mint CRT screen uses the supplied terminal illustration, live Hangar controls, the project fonts and its orange cursors. No installer, administrator access, web service or separate .NET runtime is needed for the self-contained Windows x64 build.
 
+## Full Station for Windows
+
+Download **Gundam-Assemble-Hangar-v1.4.1-Windows-x64.zip** from [Hangar v1.4.1](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.1). Extract it into a fresh folder, open `Gundam-Station/Launcher/Hangar.Launcher.exe`, and choose **Enter Hangar**. The launcher runs the game in the adjacent `Hangar` folder.
+
+When updating, close both programs and back up the old `Gundam-Station/Data` folder. Copy that folder into the new `Gundam-Station` and run the new launcher. Update shortcuts and any [sign-in task](station/README.txt) that still point to the old folder.
+
 ## Build and run from the checkout
 
 Install the **.NET 10 SDK for Windows x64** from [Microsoft](https://dotnet.microsoft.com/download/dotnet/10.0). The shader build uses the Python environment in `.venv` and the Windows D3D compiler. A locally installed SDK at `.build/dotnet/dotnet.exe` is preferred automatically. Run these commands from the active repository root:
@@ -17,7 +23,7 @@ The development configuration uses `dist/Gundam Assemble Hangar/Gundam Assemble 
 
 Use `--windowed` to preview in a regular window. Normal launch is borderless fullscreen. F11 toggles window mode. Escape opens maintenance; Escape again returns home. Alt+F4 closes the terminal. The Windows taskbar entry, Alt+Tab and Windows security screen remain available. A visible **MAINTENANCE → RETURN TO DESKTOP** button provides a keyboard-free exit. The terminal is never topmost and does not trap keys. Closing it leaves Hangar and support applications running.
 
-## Portable device layout
+## Separate launcher and game builds
 
 Copy the entire output folder and the separate game folder to a permanent location, preserving this layout:
 
@@ -34,7 +40,7 @@ Gundam Terminal/
     _internal/
 ```
 
-Launch `Hangar.Launcher.exe` without arguments to use its adjacent `launcher.json`. Its primary path already matches this layout; the local development build under `dist` matches it as well. Production passes `--fullscreen` and uses the game's normal per-user save location. The PDFs are included only if present in the checkout; missing references remain visible and unavailable. Official rules and artwork retain their owners' rights; see `Licenses/NOTICE.md` before redistributing.
+Launch `Hangar.Launcher.exe` without arguments to use its adjacent `launcher.json`. Its primary path already matches this layout; the local development build under `dist` matches it as well. This two-folder layout passes `--fullscreen` and uses the game’s per-user save location. The combined Full Station package uses `Gundam-Station/Data/match.sqlite3`. The PDFs are included only if present in the checkout; missing references remain visible and unavailable. Official rules and artwork retain their owners' rights; see `Licenses/NOTICE.md` before redistributing.
 
 The launcher has no app-update mechanism. Exit it before replacing its files. Keep saved matches and a backup separately; the launcher does not migrate them.
 

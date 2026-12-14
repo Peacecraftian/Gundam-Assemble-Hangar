@@ -1,8 +1,8 @@
-# DX01 Tactics Cards · Desktop playtest notes
+# DX01 Tactics Cards · Windows and Android
 
 This review covers [DX01-T01 through DX01-T36](../authoring/cards/Tactics%20Cards/) against the [December 11 Core Rulebook v1.3](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf). See the [companion Unit Card review](DX01_RULES_REVIEW.md) for Carriers, transformation, persistent components and area attacks.
 
-**You can search and inspect all 36 cards in Tactics.** Looking up a card never spends it or changes the match. The app does not verify hands, schedule reinforcements, track individual activations or apply the effects below. These are playtest instructions and recommendations for future changes.
+[Hangar v1.4.1](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.1) lets you search all 36 DX01 cards, check squad eligibility and [manage each player’s deck and hand](#deck-and-activation-tracking). Looking up a card never spends it. The Match Console can [track activations](ORIGINAL_UNIT_RULES_REVIEW.md#assisted-activation-tracking) independently. Players still resolve Tactics effects, costs, targets and reinforcements at the table.
 
 ## Three things to watch during a match
 
@@ -83,6 +83,11 @@ The same changes would support several cards already in the [Tactics library](..
 
 ## Deck and activation tracking
 
-The [Tactics tab](../companion/tactics.py) is a shared reference browser. If a play mode is added, keep viewing separate from playing. The [deck rules, pp. 41–43](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=41) require unique cards, a matching signature title for signature cards and squad eligibility for trait cards. Validate named allied targets separately. A two-Phase game uses nine cards, with three more for each extra Phase. Track each player’s actual draws, hand, discard and any attached cards. Do not reshuffle an exhausted deck automatically.
+1. In **Tactics**, select a player and choose **Eligible**. Hangar checks squad traits and signature titles. Choose **All cards** to inspect any card and its requirements.
+2. Add nine different cards for a two-phase match and three more for each additional phase. **Lock deck** shuffles the cards. You can unlock the deck until the opening draw.
+3. Draw three cards at setup and three at the start of each subsequent phase. Use **Effect draw +1** only when an effect grants a draw. An empty deck stays empty.
+4. Choose **Reveal hand**, then **Play & discard** or **Attach**. Discard attached cards when their effects end. Choose **Hide hand** before passing the device.
 
-The [activation limit, p. 14](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=14) allows up to one Tactics card per player per activation. A round can contain multiple activations, so the current round counter alone cannot enforce it. Multiple targets do not grant duplicate uses of the same timed Response by the same unit or RWS within one attack ([p. 31](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=31)).
+Hangar saves both decks with the match. Check target restrictions and timing at the table. See the [deck rules, pp. 41–43](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=41).
+
+The [activation limit, p. 14](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=14) allows up to one Tactics card per player per activation. Players enforce this limit even when **Activate** is on. A round can contain multiple activations. Multiple targets do not grant duplicate uses of the same timed Response by the same unit or RWS within one attack ([p. 31](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=31)).

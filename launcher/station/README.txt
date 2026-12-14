@@ -1,6 +1,11 @@
 GUNDAM STATION
 Portable edition for Windows 11 x64
 
+LATEST FULL STATION DOWNLOAD
+https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/latest
+Choose the Windows-x64.zip asset for the complete station. The Standalone
+ZIP contains the game only.
+
 FIRST RUN
 1. In File Explorer, right-click the ZIP and choose Extract All. Choose a
    writable local folder, for example Documents\Game Station. Allow about
@@ -20,7 +25,9 @@ SAVES AND BACKUP
 Starting Hangar through the terminal creates Data\match.sqlite3 inside
 Gundam-Station on first use. This is a new station save. With both programs
 closed, back up the whole Data folder, including any SQLite sidecar files.
-Extract upgrades to a new folder and copy your backed-up Data folder into it.
+Extract upgrades to a fresh folder. Copy the backed-up Data folder into
+the new Gundam-Station folder. Open the new Launcher\Hangar.Launcher.exe
+and update shortcuts that still point to the old folder.
 Opening Hangar\Gundam Assemble Hangar.exe directly without arguments uses
 the game's regular per-user save. Use the terminal for station play.
 

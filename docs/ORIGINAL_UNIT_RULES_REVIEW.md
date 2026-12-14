@@ -4,7 +4,7 @@ Reviewed December 13, 2026 against the repository’s [English Unit Cards](../au
 
 ## Assisted activation tracking
 
-The Match Console starts in manual play. You can leave **Activate** untouched for the entire match.
+In [Hangar v1.4.1](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.1) for Windows and Android, the Match Console starts in manual play. You can leave **Activate** untouched for the entire match.
 
 1. Select a deployed unit and tap **Activate** in the Timeline header. Hangar refreshes that unit’s spent Shields and starts a fresh list of used Commands. An amber marker identifies the active unit.
 2. Play movement and positioning on the table. Use **Ability** for supported Commands. Hangar spends the listed Energy once and includes temporary bonuses in subsequent attack previews and rolls. Check printed prerequisites such as Objective control before choosing a Command.

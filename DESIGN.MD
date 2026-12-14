@@ -1,12 +1,12 @@
 # Gundam Assemble Hangar · Graphite Bridge
 
-**Production UI reference for Windows and Android · v1.4.0**
+**Production UI reference for Windows and Android · [Hangar v1.4.1](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.1)**
 
 Graphite Bridge treats the shared screen as a mobile suit maintenance console. Players should be able to find the score, the current round and the selected unit from across the table. Give each a different visual cue. The score glows behind glass, the round has a frame, and the card sits in a dark recess. Keep the surrounding hardware quiet enough for all three to stand out.
 
-![Windows Match Console with mirrored player controls, a shared Timeline and the selected Gundam between the Hangars.](docs/screenshots/match-console.png)
+![Windows Match Console with mirrored player controls, a shared Timeline and the selected Gundam between the Hangars.](docs/screenshots/match-console.webp)
 
-[Windows at 1600 × 900](docs/screenshots/match-console.png) · [Android in landscape](docs/screenshots/android-match-console.png) · [Mission Sortie](docs/screenshots/mission-sortie.png) · [Service Bay](docs/screenshots/service-bay.png)
+[Windows at 1600 × 900](docs/screenshots/match-console.webp) · [Android in landscape](docs/screenshots/android-match-console.webp) · [Mission Sortie](docs/screenshots/mission-sortie.webp) · [Service Bay](docs/screenshots/service-bay.webp)
 
 Use these shipping screens for visual comparisons. Pilot Focus is an earlier exploration. When adding a control, follow the nearest equivalent on the same screen and check its counterpart on the other platform.
 
@@ -83,7 +83,7 @@ Use two independent graphite lanes under a single ivory measuring strip. On Wind
 | Strip height | 29 px | 22 dp |
 | Boundary / midpoint / minor tick | 16 / 8 / 5 px | 13 / 7 / 5 dp |
 
-Divide each of the ten rounds into ten equal intervals. Derive ticks, dividers, the amber current-round frame and drop targets from the same column boundaries, including rounding at odd widths. Extend the frame across both lanes without covering tokens. Preserve the existing portraits, slot badges, names, selection borders, stack scrolling, drag insertion and **Other Phases** access.
+Divide each of the ten rounds into ten equal intervals. Derive ticks, dividers, the amber current-round frame and drop targets from the same column boundaries, including rounding at odd widths. Extend the frame across both lanes without covering tokens. Keep **Activate** and **End activation** the same size so the Timeline stays fixed when players switch modes. Preserve the existing portraits, slot badges, names, selection borders, stack scrolling, drag insertion and **Other Phases** access.
 
 ### Selected Unit Card and Hangars
 
@@ -96,7 +96,8 @@ Pair pink HP segments with a heart and warm yellow or amber Energy segments with
 - **Mission Sortie** keeps catalog search, card inspection and squad assembly visible together. Preserve full-art inspection, player identity and duplicate-unit feedback.
 - **Service Bay** groups inspection, unit state, upgrades and scheduling. Keep individual Shield states and stack position legible. Apply edits as one transaction and allow cancellation.
 - **Attack and ability dialogs** keep the acting unit, targets, costs and result preview legible before confirmation. Compare the [multi-target tray](docs/screenshots/attack-multi.png) and [repair preview](docs/screenshots/ability-repair.png).
-- **[Tactics](docs/screenshots/tactics.png)** retains search by printed name or number, fan browsing and full-card inspection.
+- **[Battlefield](docs/screenshots/battlefield.webp)** uses letters across the top and numbers down the sides. Keep objective locations and VP values visible while editing the map.
+- **[Tactics](docs/screenshots/tactics.webp)** keeps the two card fans at the edges. Use the center for squad eligibility, card inspection and deck controls. Show the qualifying Unit Card’s full artwork and preserve the full front of each card in hand.
 
 Preserve published artwork, transparent corners and the off-white rim on full previews and the Tactics fan. Crop Hangar portraits to bleed. Keep editable SVG masters separate from the content-hashed, sized derivatives the application displays. Retain font and icon licenses. See [AGENTS.md](AGENTS.md) for the asset pipeline.
 
