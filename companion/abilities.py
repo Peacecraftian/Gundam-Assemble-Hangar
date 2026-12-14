@@ -14,16 +14,17 @@ class Ability:
     unit_only: bool = False
     relay: bool = False
     self_damage: bool = False
+    command: bool = False
 
 
 PRINTED = {
     "DX01-U02": Ability("Reactive Fire", 2, "Choose the enemy that ended its movement adjacent to Guncannon."),
-    "DX01-U08": Ability("Tri-Star Assault", 3, "After combat damage, choose the enemy within Range 4 that attacked another ally.", energy=1),
-    "DX01-U11": Ability("Artillery Support", 1, "After combat damage, select every enemy within Range 3 attacked by another ally in that attack.", multiple=True),
-    "DX01-U12": Ability("Call to Arms", 2, "Choose another allied unit within 4 hexes of Musai, then an enemy unit within Range 2 of that ally.", energy=1, relay=True, unit_only=True),
+    "DX01-U08": Ability("Tri-Star Assault", 3, "After combat damage, choose the enemy within Range 4 and sight that attacked another ally.", energy=1),
+    "DX01-U11": Ability("Artillery Support", 1, "After combat damage, select every enemy within Range 3 and sight attacked by another ally in that attack.", multiple=True),
+    "DX01-U12": Ability("Call to Arms", 2, "Choose another allied unit within 4 hexes of Musai, then an enemy unit within Range 2 of that ally.", energy=1, relay=True, unit_only=True, command=True),
     "ST01-U04": Ability("Char Kick", 1, "After this unit Dashes, choose an adjacent enemy."),
-    "ST01-U06": Ability("Hunter’s Edge", 1, "Push an adjacent enemy 2 at the table, then deal damage to it.", energy=1),
-    "ST01-U03": Ability("Alaya-Vijnana Exertion", 3, "Deal damage to this unit, then Move 2 at the table if still deployed.", self_damage=True),
+    "ST01-U06": Ability("Hunter’s Edge", 1, "Push an adjacent enemy 2 at the table, then deal damage to it.", energy=1, command=True),
+    "ST01-U03": Ability("Alaya-Vijnana Exertion", 3, "Deal damage to this unit, then Move 2 at the table if still deployed.", self_damage=True, command=True),
     "EX01-U03": Ability("Blitzing Slash", 1, "After moving, select every enemy this unit moved adjacent to.", energy=1, multiple=True),
 }
 OTHER = Ability("Other ability", 0, "Enter damage before Judgement and Shields. Verify the trigger and any other costs at the table.")
@@ -95,6 +96,7 @@ class RepairPlan:
 
     def _resolve(self, key):
         self._check_actor()
+        self.match.check_command(self.actor.id, self.ability.name)
         if not self.amount:
             raise ValueError("Rescue a Garrison first. Each rescue adds 1 HP to Emergency Repairs.")
         if self.actor.energy < self.ability.energy:
@@ -114,6 +116,7 @@ class RepairPlan:
 
     def apply(self, key):
         target, hp = self._resolve(key)
+        self.match.record_command(self.actor.id, self.ability.name)
         self.actor.energy -= self.ability.energy
         target.hp = hp
 
@@ -167,6 +170,11 @@ class DirectDamage:
             if not a.unit_only:
                 self.targets["0"] = (GARRISON, None)
 
+        self.assisted_response = bool(match.activation and a.name in ("Tri-Star Assault", "Artillery Support"))
+        if self.assisted_response:
+            keys = match.response_targets(actor_id)
+            self.targets = {key: self.targets[key] for key in keys if key in self.targets}
+
     def judgement(self, dealer_id):
         dealer = next((u for u in self.dealers if u.id == dealer_id), None)
         if dealer is None:
@@ -182,6 +190,12 @@ class DirectDamage:
 
     def preview(self, dealer_id, keys, near=-1, amount=0):
         a = self.ability
+        if self.assisted_response:
+            eligible = self.match.response_targets(self.actor.id)
+            if not eligible or any(key not in eligible for key in keys):
+                raise ValueError(f"{a.name} requires an unused Response to the last attack.")
+        if a.command:
+            self.match.check_command(self.actor.id, a.name)
         if self.actor.energy < a.energy:
             raise ValueError(f"{a.name} requires {a.energy} Energy.")
         question = self.judgement(dealer_id)
@@ -225,6 +239,12 @@ class DirectDamage:
                 raise ValueError("Emergency Escape is unavailable.")
             self.match.unit(escape.unit_id).validate_escape(escape_form)
         dealer = self.match.unit(dealer_id)
+        if self.ability.command:
+            self.match.record_command(self.actor.id, self.ability.name)
+        if self.assisted_response:
+            self.match.consume_response(self.actor.id, any(r.key == "0" and r.lethal for r in rows))
+        else:
+            self.match.responses.clear()
         self.actor.energy -= self.ability.energy
         note = f"{self.actor.label} / {self.ability.name}"
         if self.ability.relay:
@@ -237,4 +257,5 @@ class DirectDamage:
             else:
                 self.match._apply_damage(dealer, unit, row, self.match.phase, note,
                                          escape_form if row.can_escape else None, "")
+        self.match._prune_responses()
         return rows

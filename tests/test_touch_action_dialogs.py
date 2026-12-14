@@ -46,6 +46,30 @@ class TouchActionTests(unittest.TestCase):
         profiles=load_attacks(self.catalog)[unit.card.number]
         return TouchDicePrompt(self.root,unit=unit,profiles=profiles,app=self.app)
 
+    def test_active_default_and_optional_status_reset_when_switching_target(self):
+        m = Match.new(["Blue","Red"], "", 2, [["ST01-U05","ST01-U01"],["EX01-U02","ST01-U03"]], self.catalog)
+        for u in m.units:
+            m.deploy_unit(u.id)
+        self.app.match = m
+        m.unit(1).energy = 1
+        m.toggle_activation(1)
+        for action in ("Dash","Energize"):
+            form = TouchTimelineAction(self.app, 0, action)
+            self.assertEqual(form.choice.current(), 0)
+            form.cancel()
+        d = TouchDicePrompt(self.root, unit=m.unit(1), profiles=load_attacks(self.catalog)["ST01-U05"], app=self.app)
+        d.target_choice.choose(0)
+        d.status_button.invoke()
+        self.assertEqual(d.dice_count(), 5)
+        d.target_choice.choose(1)
+        self.assertFalse(d.use_status.get())
+        self.assertEqual(d.dice_count(), 3)
+        d.target_choice.choose(2)
+        self.assertTrue(d.status_button.instate(["disabled"]))
+        d.cancel()
+        self.assertEqual(m.unit(1).energy, 1)
+        self.assertFalse(m.unit(3).statuses)
+
     def test_multi_target_portraits_toggle_and_switching_weapons_limits_selection(self):
         m = Match.new(["Blue", "Red"], "", 2, [["DX01-U03"], ["DX01-U08", "ST01-U05"]], self.catalog)
         for unit in m.units:
@@ -65,13 +89,12 @@ class TouchActionTests(unittest.TestCase):
         second.invoke()
         d.error = Mock()
         with patch.object(d, "create_tray") as create:
-            d.roll()
-            create.assert_not_called()
-            d.error.assert_called_once()
+            self.assertFalse(d.conditions[0][0].winfo_manager())
+            self.assertIn("3 D10", d.roll_button.cget("text"))
+            self.assertIn("5 D10", d.entrenched_button.cget("text"))
             self.assertEqual(self.actions, [])
-            d.conditions[0][2].invoke()
-            self.assertEqual(d.dice_count(), 5)
-            d.roll()
+            d.entrenched_button.invoke()
+            d.error.assert_not_called()
             create.assert_called_once()
         self.assertEqual(self.app.match.pending_attack["targets"], [2, 3])
         self.assertEqual(self.app.match.unit(1).round, 5)
@@ -110,16 +133,29 @@ class TouchActionTests(unittest.TestCase):
         self.assertEqual(d.accuracy.get(), "-1")
         d.cancel()
 
+    def test_guntank_roll_buttons_update_cost_and_count_without_extra_prompt(self):
+        for near in (True, False):
+            d = self.dx_prompt("DX01-U03")
+            d.target_choice.buttons[0].invoke()
+            d.weapon_index.set(1)
+            d.conditions[1][2].invoke()
+            d.strength.set("1")
+            self.assertIn("8 D10", d.roll_button.cget("text"))
+            self.assertIn("10 D10", d.entrenched_button.cget("text"))
+            with patch.object(d, "create_tray") as create:
+                (d.entrenched_button if near else d.roll_button).invoke()
+                self.assertEqual(create.call_args.args[2], 10 if near else 8)
+            self.assertEqual(self.app.match.unit(1).energy, 0)
+
     def test_paid_options_are_weapon_specific_and_cancel_is_free(self):
         d = self.dx_prompt("DX01-U03")
         d.weapon_index.set(1)
-        d.conditions[0][2].invoke()
         d.conditions[1][2].invoke()
-        self.assertEqual(d.dice_count(), 9)
+        self.assertEqual(d.dice_count(entrenched=True), 9)
         self.assertIn("Range 7", d.pool.get())
         d.weapon_index.set(0)
         self.assertFalse(d.spend.get())
-        self.assertEqual(d.dice_count(), 5)
+        self.assertEqual(d.dice_count(entrenched=True), 5)
         d.cancel()
         self.assertEqual(self.app.match.unit(1).energy, 1)
         self.assertFalse(self.actions)
@@ -127,6 +163,67 @@ class TouchActionTests(unittest.TestCase):
         d.weapon_index.set(1)
         self.assertTrue(d.conditions[1][2].instate(["disabled"]))
         d.cancel()
+
+    def test_challenge_changes_pool_target_and_response_shortcut(self):
+        from companion.ability_dialog import choose_response
+        m = Match.new(["Blue","Red"],"",2,[["DX01-U01"],["DX01-U09","DX01-U04","DX01-U08"]],self.catalog)
+        for unit in m.units:
+            m.deploy_unit(unit.id)
+        m.unit(4).energy = 1
+        m.toggle_activation(1)
+        self.app.match = m
+        self.app.remote_weapons = {}
+        d = TouchDicePrompt(self.root, unit=m.unit(1), profiles=load_attacks(self.catalog)["DX01-U01"], app=self.app)
+        d.weapon_index.set(1)
+        d.target_choice.buttons[0].invoke()
+        self.assertEqual(d.dice_count(), 10)
+        d.challenge_panel.winfo_children()[1].invoke()
+        self.assertEqual(d.dice_count(), 7)
+        with patch.object(d, "create_tray") as create:
+            d.roll()
+            self.assertEqual(create.call_args.kwargs["target"].id, 3)
+        m = self.app.match
+        m.save_attack_roll([1]*7, 0)
+        m.resolve_attack(1, 3, 0)
+        response = choose_response(self.app)
+        self.assertEqual(response.keys, ["1"])
+        self.assertEqual(response.targets.current(), 0)
+        response.near.set(0)
+        response.update_preview()
+        response.confirm.invoke()
+        self.assertEqual(self.app.match.unit(4).energy, 0)
+        self.assertEqual(self.app.match.active_id, 1)
+
+    def test_minelayer_and_both_response_buttons(self):
+        from companion.ability_dialog import AbilityDialog, choose_response
+
+        def buttons(widget):
+            for child in widget.winfo_children():
+                if child.winfo_class() == "TButton":
+                    yield child
+                yield from buttons(child)
+
+        m = Match.new(["Blue","Red"],"",2,[["DX01-U10","DX01-U11"],["DX01-U04","DX01-U08"]],self.catalog)
+        for u in m.units:
+            m.deploy_unit(u.id)
+            u.energy = 1
+        m.toggle_activation(1)
+        self.app.match = m
+        self.app.selected_unit = lambda: self.app.match.unit(1)
+        self.app.remote_weapons = {}
+        for text, supply in (("Place 2", 4), ("Return 1", 5)):
+            d = AbilityDialog(self.app)
+            next(b for b in buttons(d.window) if text in b.cget("text")).invoke()
+            self.assertEqual(self.app.match.unit(1).mine_supply, supply)
+        m = self.app.match
+        gun = load_attacks(self.catalog)["DX01-U10"][0]
+        m.declare_attack(1, 3, gun, 1, 0)
+        m.save_attack_roll([1], 0)
+        m.resolve_attack(1, 3, 0)
+        choose_response(self.app)
+        names = [b.cget("text") for b in buttons(self.root)]
+        self.assertTrue(any("Artillery Support" in name for name in names))
+        self.assertTrue(any("Tri-Star Assault" in name for name in names))
 
     def test_repair_portraits_preview_switch_cancel_and_save(self):
         from companion.ability_dialog import AbilityDialog

@@ -1,11 +1,11 @@
 """Touch layouts for unit actions and dice, preserving shared game workflows."""
 import tkinter as tk
 from tkinter import ttk
-from . import dialogs, dice_dialog
+from . import dialogs, dice_dialog, overlay
 from .attacks import MAX_DICE
 from .match import GARRISON
-from .theme import PANEL, families, panel_heading
-from .touch_service import choice_style, TouchUnitDialog
+from .theme import AMBER, PANEL, families
+from .touch_service import choice_style
 from .touch_scores import TouchLineup, TouchScoreDialog
 
 
@@ -77,11 +77,10 @@ class Stepper(ttk.Frame):
 
 
 class TouchBody:
-    buttons = TouchUnitDialog.buttons
+    buttons = dialogs.Dialog.buttons
     reveal_focus = TouchScoreDialog.reveal_focus
 
     def touch_body(self, title, *, height=560, width=900):
-        self.workspace.caption(self.body, title).pack(anchor='w', pady=(0, 10))
         shell = ttk.Frame(self.body, style='Panel.TFrame', padding=10)
         shell.pack(fill='both', expand=True)
         self.canvas = tk.Canvas(shell, background=PANEL, highlightthickness=0, width=width, height=height)
@@ -106,11 +105,12 @@ class TouchTimelineAction(TouchBody, dialogs.TimelineActionDialog):
         hint, apply, result = self.ACTIONS[action]
         units = [unit for unit in app.match.units if unit.player == player and unit.operational]
         panel = self.touch_body(action, height=330)
-        panel_heading(panel, f'P{player+1}', f'{app.match.players[player]} · Acting Unit').pack(fill='x', pady=(0, 10))
+        self.header.set_player(player, app.match.players[player])
+        overlay.section(panel, 1, 'Choose acting unit')
         self.choice = TouchLineup(panel, app)
         self.choice.set_options([(unit, None) for unit in units])
         self.choice.pack(fill='x', pady=(0, 14))
-        dialogs.preselect_unit(self.choice, units, app.selected_id)
+        dialogs.preselect_unit(self.choice, units, app.match.preferred_actor(player, app.selected_id))
         ttk.Label(panel, text=hint if units else 'This player has no deployed units.',
                   style='TouchScore.PanelMuted.TLabel', wraplength=850).pack(fill='x')
 
@@ -126,6 +126,7 @@ class TouchTimelineAction(TouchBody, dialogs.TimelineActionDialog):
                     elif action == 'Dash':
                         app.deployment.play_dash(side=unit.player)
         self.confirm = self.buttons(action, record)
+        ttk.Label(self.footer, text=f'{len(units)} deployed', style='OverlaySummary.TLabel').pack(side='left', padx=10)
         if self.choice.current() < 0:
             self.confirm.state(['disabled'])
         self.choice.bind('<<UnitSelected>>', lambda e: self.confirm.state(['!disabled']))
@@ -138,6 +139,7 @@ class AttackLineup(TouchLineup):
     def __init__(self, parent, app, actor):
         super().__init__(parent, app)
         self.actor = actor
+        self.saturated = bool(actor and app.match.command_used(actor.id, "Saturated Fire"))
         self.selected = []
         self.limit = 1
         self.on_change = None
@@ -156,7 +158,7 @@ class AttackLineup(TouchLineup):
 
     def set_weapon(self, weapon):
         self.limit = weapon.target_limit
-        if self.limit == 2 and not self.actor.energy:
+        if self.limit == 2 and not self.actor.energy and not self.saturated:
             self.limit = 1
         self.selected = self.selected[:self.limit]
         self.refresh_selection()
@@ -190,7 +192,7 @@ class AttackLineup(TouchLineup):
         else:
             text = f"{len(self.selected)} selected · Tap a portrait again to remove it."
             if self.actor is not None and self.limit == 2 and len(self.selected) == 2:
-                text = "2 selected · Saturated Fire will spend 1 Energy."
+                text = "2 selected · Saturated Fire active." if self.saturated else "2 selected · Saturated Fire will spend 1 Energy."
             self.detail.configure(text=text)
         for child in self.offsets.winfo_children():
             child.destroy()
@@ -215,12 +217,33 @@ class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
         self.strength = tk.StringVar(self.window, '0' if unit else '1')
         self.accuracy = tk.StringVar(self.window, str((selected or profiles[0]).accuracy if profiles else 0))
         self.pool = tk.StringVar(self.window)
+        self.challenges = {}
+        self.challenge_ids = None
+        self.use_status = tk.BooleanVar(self.window, False)
+        self.status_target = None
+        self.status_command = app.match.status_command(unit.id) if unit and app else None
         self.weapon_index = tk.IntVar(self.window, profiles.index(selected) if selected else 0)
-        panel = self.touch_body('Attack Roll' if unit else 'Roll D10s', height=650 if unit else 220, width=900 if unit else 560)
-        panel_heading(panel, 'D10', unit.label if unit else 'Dice Tray').pack(fill='x', pady=(0, 12))
+        panel = self.touch_body('Attack Roll' if unit else 'Roll D10s', height=560 if unit else 220, width=900 if unit else 560)
+        modifiers = panel
         if unit:
-            ttk.Label(panel, text='WEAPON', style='TouchAction.Panel.FieldLabel.TLabel').pack(anchor='w')
-            weapons = ttk.Frame(panel, style='PanelFill.TFrame')
+            if app is not None:
+                self.header.set_player(unit.player, app.match.players[unit.player])
+            deck = ttk.Frame(panel, style='PanelFill.TFrame')
+            deck.pack(fill='x', pady=(0, 12))
+            deck.columnconfigure((0, 1), weight=1, uniform='roll')
+            loadout = ttk.Frame(deck, style='Panel.TFrame', padding=10)
+            modifiers = ttk.Frame(deck, style='Panel.TFrame', padding=10)
+            loadout.grid(row=0, column=0, sticky='nsew', padx=(0, 4))
+            modifiers.grid(row=0, column=1, sticky='nsew', padx=(4, 0))
+
+            def arrange(event):
+                narrow = event.width < 850
+                loadout.grid_configure(columnspan=2 if narrow else 1)
+                modifiers.grid_configure(row=int(narrow), column=int(not narrow), columnspan=2 if narrow else 1)
+
+            deck.bind('<Configure>', arrange)
+            overlay.section(loadout, 1, f'{unit.label}   ·   Weapon')
+            weapons = ttk.Frame(loadout, style='PanelFill.TFrame')
             weapons.pack(fill='x', pady=(6, 10))
             weapons.columnconfigure((0, 1), weight=1, uniform='weapons')
             for index, profile in enumerate(profiles):
@@ -232,12 +255,28 @@ class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
                 weapon_button.pack(fill='both', expand=True)
                 if index == 0:
                     self.initial_focus = weapon_button
-            self.printed = ttk.Label(panel, style='TouchScore.PanelMuted.TLabel')
+            self.printed = ttk.Label(loadout, wraplength=395, style='TouchScore.PanelMuted.TLabel')
             self.printed.pack(anchor='w', pady=(0, 12))
-            self.modifier_controls(panel, style='TouchActionChoice.TRadiobutton',
+            self.modifier_controls(loadout, style='TouchActionChoice.TRadiobutton',
                                    label='TouchScore.PanelMuted.TLabel').pack(fill='x')
+            for line, prompt, _ in self.conditions:
+                for widget in line.winfo_children():
+                    widget.pack_forget()
+                prompt.configure(wraplength=380)
+                prompt.pack(fill='x', pady=(0, 5))
+                for option in line.winfo_children()[1:]:
+                    option.pack(side='left', expand=True, fill='x', padx=3, ipady=5)
+            if self.status_command:
+                ttk.Style(self.window).configure('Command.TCheckbutton', font=(families(self.window)[0], -15, 'bold'),
+                                                  background=PANEL, foreground=AMBER, padding=6)
+                self.status_button = ttk.Checkbutton(loadout, text=self.status_command.name + " · 1 Energy",
+                    variable=self.use_status, command=self.update_pool, style='Command.TCheckbutton')
+                self.status_button.pack(fill='x', pady=5)
+                ttk.Label(loadout, text=self.status_command.effect, wraplength=360,
+                          style='TouchScore.PanelMuted.TLabel').pack(anchor='w')
             self.upgrades = tk.StringVar(self.window, str(unit.strength))
-        fields = ttk.Frame(panel, style='PanelFill.TFrame')
+        overlay.section(modifiers, 2 if unit else 1, 'Modifiers' if unit else 'Dice pool')
+        fields = ttk.Frame(modifiers, style='PanelFill.TFrame')
         fields.pack(fill='x', pady=(0, 12))
         fields.columnconfigure(0, weight=1)
         self.steppers = {}
@@ -245,11 +284,10 @@ class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
                 ('OTHER STRENGTH MODIFIER', self.strength, -MAX_DICE, MAX_DICE),
                 ('ACCURACY MODIFIER', self.accuracy, -99, 99)] if unit else [('NUMBER OF DICE', self.strength, 1, MAX_DICE)]
         for row, (label, variable, minimum, maximum) in enumerate(rows):
-            ttk.Label(fields, text=label, style='TouchAction.Panel.FieldLabel.TLabel').grid(row=row, column=0, sticky='w', padx=(0, 12), pady=6)
+            ttk.Label(fields, text=label, wraplength=158, style='TouchAction.Panel.FieldLabel.TLabel').grid(row=row, column=0, sticky='w', padx=(0, 12), pady=6)
             stepper = Stepper(fields, variable, minimum, maximum, quick=not unit)
             stepper.grid(row=row, column=1, sticky='e', pady=6)
             self.steppers[label] = stepper
-        ttk.Label(panel, textvariable=self.pool, style='TouchScore.PanelMuted.TLabel').pack(anchor='w', pady=(0, 10))
         if unit:
             self.upgrades.trace_add('write', self.update_pool)
             self.target_hint = ttk.Label(panel, text='',
@@ -257,18 +295,24 @@ class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
             self.target_hint.pack(fill='x', pady=(0, 12))
         if unit and app is not None:
             self.targets = [target for target in app.match.units if target.operational and target.player != unit.player]
-            ttk.Label(panel, text='TARGETS', style='TouchAction.Panel.FieldLabel.TLabel').pack(anchor='w')
+            overlay.section(panel, 3, 'Choose targets')
             self.targets.append(GARRISON)
             self.target_choice = AttackLineup(panel, app, unit)
             self.target_choice.set_options([(target, None) for target in self.targets])
             self.target_choice.pack(fill='x', pady=(6, 10))
-            self.target_choice.on_change = self.update_pool
             if len(self.targets) <= 2:
                 self.target_choice.current(0)
-            ttk.Label(panel, text='Declaring pays the weapon TL before rolling. Undo takes back the whole attack.',
+            self.challenge_panel = ttk.Frame(panel, style='PanelFill.TFrame')
+            self.challenge_panel.pack(fill='x')
+            self.target_choice.on_change = self.update_pool
+            ttk.Label(panel, text='Undo restores the whole attack, including Timeline and Energy costs.',
                       style='TouchScore.PanelMuted.TLabel', wraplength=850).pack(fill='x')
         self.initial_focus = self.initial_focus or next(iter(self.steppers.values())).entry
         self.roll_button = self.buttons('Declare & Roll' if unit else 'Roll Dice', self.roll)
+        self.add_entrenched_button()
+        self.extra_button = ttk.Button(self.footer, style='Overlay.TButton', command=lambda: self.roll(extra=True))
+        self.pool_label = ttk.Label(self.footer, textvariable=self.pool, style='OverlaySummary.TLabel', wraplength=430)
+        self.pool_label.pack(side='left', padx=10)
         if unit and app is not None and not self.targets:
             self.roll_button.state(['disabled'])
         self.window.bind('<Return>', lambda e: self.roll())
@@ -278,22 +322,79 @@ class TouchDicePrompt(TouchBody, dice_dialog.DicePrompt):
             self.weapon_changed()
         else:
             self.update_pool()
-        self.show((980, 940 if len(self.targets) > 3 else 840) if unit else (650, 400))
+        self.show((1000, 940 if len(self.targets) > 3 else 820) if unit else (650, 400))
 
     def weapon_changed(self, *_):
         super().weapon_changed()
         if self.app is not None:
             self.target_choice.set_weapon(self.attack())
 
+    def options(self, *, entrenched=False):
+        options = super().options(entrenched=entrenched)
+        if self.challenges:
+            options["challenges"] = list(self.challenges.items())
+        if self.use_status.get():
+            options['use_status'] = True
+        return options
+
+    def refresh_challenges(self):
+        ids, _ = self.selected_targets()
+        if self.challenge_ids == ids:
+            return
+        self.challenge_ids = ids
+        self.challenges.clear()
+        for child in self.challenge_panel.winfo_children():
+            child.destroy()
+        choices = self.app.match.challenge_choices(self.unit.id, ids)
+        if not choices:
+            return
+        ttk.Label(self.challenge_panel, style="TouchScore.PanelMuted.TLabel", wraplength=800,
+                  text="Challenge · Choose a legal swap within Range 2 and sight. Check terrain for the new defender.").pack(anchor="w")
+        self.swap_buttons = {}
+        for ally, gm, label in choices:
+            flag = tk.BooleanVar(self.window)
+            self.swap_buttons[ally, gm] = flag
+            ttk.Checkbutton(self.challenge_panel, text=label, variable=flag, style="Command.TCheckbutton",
+                            command=lambda a=ally, g=gm: self.toggle_swap(a, g)).pack(fill="x", ipady=4)
+
+    def toggle_swap(self, ally, gm):
+        self.challenges = {a: g for a, g in self.challenges.items() if a != ally and g != gm}
+        if self.swap_buttons[ally, gm].get():
+            self.challenges[ally] = gm
+        for (a, g), flag in self.swap_buttons.items():
+            flag.set(self.challenges.get(a) == g)
+        self.update_pool()
+
     def update_pool(self, *_):
+        if self.unit and self.app and self.revision == self.app.revision:
+            self.refresh_challenges()
+        if self.status_command:
+            index = self.target_choice.current()
+            target = self.targets[index] if index >= 0 else None
+            if target is not self.status_target:
+                self.use_status.set(False)
+                self.status_target = target
+            valid = (target is not None and target is not GARRISON and self.unit.energy
+                     and self.status_command.status not in target.statuses)
+            self.status_button.state(['!disabled'] if valid else ['disabled'])
         super().update_pool()
         if not self.unit:
             return
         weapon = self.attack()
+        extra = self.app.match.extra_attack(self.unit.id, weapon.name) if self.app else ""
+        if not weapon.objective_check:
+            self.roll_button.configure(text=f'Roll · TL {weapon.timeline}' if extra else 'Declare & Roll')
+        if extra:
+            self.extra_button.configure(text=extra)
+            self.extra_button.pack(side='right', before=self.pool_label, padx=(8, 0), ipadx=6, ipady=3)
+        else:
+            self.extra_button.pack_forget()
         hint = weapon.targeting_hint
-        if self.spend.get() and weapon.energy_option == "long_range":
+        if (self.long_range or self.spend.get()) and weapon.energy_option == "long_range":
             hint = "Long Range Assault · Choose one enemy within Range 7. Ignore line of sight."
-        if weapon.target_mode == "saturated" and not self.unit.energy:
+        if weapon.target_mode == "saturated" and self.app and self.app.match.command_used(self.unit.id, "Saturated Fire"):
+            hint = "Saturated Fire active · Include a second enemy within Range 3."
+        elif weapon.target_mode == "saturated" and not self.unit.energy:
             hint = "Saturated Fire unavailable · A second target requires 1 Energy."
         self.target_hint.configure(text=hint)
 

@@ -169,6 +169,54 @@ class StatusTrayTests(unittest.TestCase):
         self.app.deployment.play_garrison.assert_called_once_with(rescue=False, side=0, points=2)
         self.assertEqual(self.store.undo(self.app.revision)[0].to_json(), self.before)
 
+    def test_guard_button_updates_live_damage_and_undo(self):
+        self.tray.cancel()
+        cat = load_catalog()
+        m = Match.new(["Blue","Red"],"",2,[["DX01-U01"],["DX01-U09","DX01-U04"]],cat)
+        for unit in m.units:
+            m.deploy_unit(unit.id)
+        m.unit(3).energy = 1
+        m.toggle_activation(1)
+        self.app.match = m
+        self.app.revision = self.store.save(m, self.app.revision, replace=True)
+        before = m.to_json()
+        weapon = load_attacks(cat)["DX01-U01"][0]
+        self.app.edit(lambda draft: draft.declare_attack(1, 2, weapon, 1, 0, challenges=[(2,3)]), self.root)
+        t = StatusDiceTray(self.root,"Attack",1,0,0,app=self.app,attacker=self.app.match.unit(1),
+                           target=self.app.match.unit(3),weapon=weapon,revision=self.app.revision)
+        t.reveal((5,))
+        t.guard_bar.winfo_children()[0].invoke()
+        self.assertFalse(t.guard_bar.winfo_children())
+        self.assertIn("1 Shields", t.damage_summary.cget("text"))
+        t.apply_damage()
+        self.assertEqual(self.app.match.unit(3).shield_spent, 1)
+        self.assertEqual(self.store.undo(self.app.revision)[0].to_json(), before)
+
+    def test_cowardly_shot_button_tracks_lethal_preview_and_undo(self):
+        self.tray.cancel()
+        catalog = load_catalog()
+        match = Match.new(["Blue", "Red"], "", 2, [["DX01-U02"], ["ST01-U04"]], catalog)
+        match.deploy_unit(1)
+        match.deploy_unit(2)
+        match.toggle_activation(1)
+        self.app.match = match
+        self.app.revision = self.store.save(match, self.app.revision, replace=True)
+        before = match.to_json()
+        weapon = load_attacks(catalog)["DX01-U02"][1]
+        self.app.edit(lambda m: m.declare_attack(1, 2, weapon, 1, 0), self.root)
+        t = StatusDiceTray(self.root, "Attack", 1, 0, 0, app=self.app, attacker=self.app.match.unit(1),
+                           target=self.app.match.unit(2), weapon=weapon, revision=self.app.revision)
+        t.reveal((9,))
+        self.assertTrue(t.response_button.winfo_manager())
+        t.damage_modifier.set("99")
+        self.assertFalse(t.response_button.winfo_manager())
+        t.damage_modifier.set("0")
+        self.assertIn("Slow", t.response_button.cget("text"))
+        t.response_button.invoke()
+        self.assertEqual(self.app.match.unit(2).statuses, ["Slow"])
+        self.assertEqual(self.app.match.unit(1).energy, 0)
+        self.assertEqual(self.store.undo(self.app.revision)[0].to_json(), before)
+
     def test_zeong_escape_on_final_attack_and_disarmed_head_critical(self):
         from companion.catalog import load_unit_forms
         self.tray.cancel()
@@ -201,6 +249,30 @@ class StatusTrayTests(unittest.TestCase):
         t.reveal((9, 10, 1, 2))
         self.assertEqual(t.weapon_bonus(), 0)
         self.assertEqual(self.store.undo(self.app.revision)[0].to_json(), before)
+
+    def test_vulcan_extra_dice_lock_only_after_confirming_critical(self):
+        self.tray.cancel()
+        catalog = load_catalog()
+        match = Match.new(["Blue", "Red"], "", 2, [["ST01-U01"], ["ST01-U04"]], catalog)
+        match.deploy_unit(1)
+        match.deploy_unit(2)
+        self.app.match = match
+        self.app.revision = self.store.save(match, self.app.revision, replace=True)
+        weapon = load_attacks(catalog)["ST01-U01"][0]
+        self.app.edit(lambda m: m.declare_attack(1, 2, weapon, 3, 0), self.root)
+        t = StatusDiceTray(self.root, "Vulcan", 3, 0, 0, app=self.app, attacker=self.app.match.unit(1),
+                           target=self.app.match.unit(2), weapon=weapon, revision=self.app.revision)
+        t.reveal((9, 1, 1))
+        self.assertEqual(t.apply_button.cget("text"), "Roll 2 extra dice")
+        with patch("companion.match.randbelow", side_effect=[9, 0]):
+            t.apply_damage()
+        self.assertTrue(t.reroll_button.instate(["disabled"]))
+        self.assertIn("2 damage", t.damage_summary.cget("text"))
+        self.assertIn("[10, 1]", t.status_notice.cget("text"))
+        self.assertEqual(t.apply_button.cget("text"), "Apply Damage")
+        t.apply_damage()
+        self.assertEqual(self.app.match.unit(2).hp, match.unit(2).hp - 2)
+        self.assertEqual(self.store.undo(self.app.revision)[0].to_json(), match.to_json())
 
     def test_critical_upgrade_picker_recomputes_shields_and_clears_on_reroll(self):
         self.tray.cancel()

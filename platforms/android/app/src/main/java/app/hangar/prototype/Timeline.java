@@ -28,6 +28,8 @@ final class Timeline extends LinearLayout {
         void select(int id);
         void inspect(int id);
         void schedule();
+        void activate();
+        void respond();
         void otherPhases();
         void move(int id, int round, int position);
     }
@@ -38,7 +40,9 @@ final class Timeline extends LinearLayout {
     private int currentRound=1;
     private final LinearLayout[][] cells = new LinearLayout[2][ROUNDS];
     private final HashMap<Integer,Integer> owners = new HashMap<>();
-    private final Button scheduleLink, otherPhases;
+    private final Button scheduleLink, otherPhases, activation, response;
+    private final TextView activeLabel;
+    private int activeId;
     private final LinearLayout ruler;
     private final Paint scalePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int lastId=-1;
@@ -55,6 +59,21 @@ final class Timeline extends LinearLayout {
         setPadding(dp(3),dp(3),dp(3),dp(4));
         LinearLayout header = row();
         scheduleLink = headerLink(header, "Timeline", actions::schedule);
+        activation = ConsoleSkin.button(context);
+        activation.setTextSize(13);
+        activation.setOnClickListener(v -> actions.activate());
+        header.addView(activation,dp(158),dp(42));
+        response=ConsoleSkin.button(context);
+        response.setTextSize(13);
+        response.setOnClickListener(v -> actions.respond());
+        response.setVisibility(GONE);
+        header.addView(response,dp(130),dp(42));
+        activeLabel=ConsoleSkin.title(context,"",13);
+        activeLabel.setTextColor(ConsoleSkin.AMBER);
+        activeLabel.setSingleLine();
+        activeLabel.setEllipsize(TextUtils.TruncateAt.END);
+        activeLabel.setOnClickListener(v -> { if(activeId!=0) actions.select(activeId); });
+        header.addView(activeLabel,new LayoutParams(0,dp(42),1));
         otherPhases = headerLink(header, "Other phases", actions::otherPhases);
 
         ruler = row();
@@ -236,10 +255,28 @@ final class Timeline extends LinearLayout {
         }
     }
 
+    void activationState(int id, int actor, String label, boolean enabled, int responses) {
+        response.setVisibility(responses > 0 ? VISIBLE : GONE);
+        response.setText("Respond (" + responses + ")");
+        activeId = actor;
+        boolean current = actor == id;
+        activation.setText(current ? "End activation" : "Activate");
+        activation.setEnabled(enabled);
+        CardPanel.key(activation,current);
+        activeLabel.setText(label);
+        activeLabel.setEnabled(actor!=0);
+        highlight(id);
+    }
+
     void highlight(int id) {
         for(int side=0;side<2;side++)for(LinearLayout stack:cells[side])for(int i=0;i<stack.getChildCount();i++){
             View v=stack.getChildAt(i);boolean on=Integer.valueOf(id).equals(v.getTag());v.setSelected(on);
-            ((FrameLayout)v).getChildAt(0).setBackground(ConsoleSkin.plate(getContext(),ConsoleSkin.HOUSING[side],CELL,on?ConsoleSkin.AMBER:ACCENTS[side]));
+            boolean active=Integer.valueOf(activeId).equals(v.getTag());
+            LinearLayout strip=(LinearLayout)((FrameLayout)v).getChildAt(0);
+            strip.getChildAt(1).setBackgroundColor(active?ConsoleSkin.AMBER:ACCENTS[side]);
+            GradientDrawable plate=ConsoleSkin.plate(getContext(),ConsoleSkin.HOUSING[side],CELL,on?ConsoleSkin.AMBER:ACCENTS[side]);
+            if(active)plate.setStroke(dp(2),ConsoleSkin.AMBER);
+            strip.setBackground(plate);
         }
     }
     private Button headerLink(LinearLayout header, String label, Runnable action) {

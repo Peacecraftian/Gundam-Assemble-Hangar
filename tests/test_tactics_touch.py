@@ -36,6 +36,58 @@ class TacticsTouchTests(unittest.TestCase):
     def event(self,x,y,**kw):
         return SimpleNamespace(x=x,y=y,**kw)
 
+    def test_two_deck_filters_private_selection_and_compact_paging(self):
+        from companion.catalog import load_catalog
+        from companion.match import Match
+        self.screen.canvas.destroy()
+        self.root.geometry('1020x595+0+0')
+        self.app.root = self.root
+        self.app.match = Match.new(['Blue', 'Red'], '', 3, [['DX01-U09'], ['DX01-U01']], load_catalog())
+        def edit(action, parent, refresh):
+            action(self.app.match)
+            refresh()
+        self.app.edit = edit
+        s = self.screen = TacticsScreen(self.root, self.app)
+        s.show()
+        self.settle()
+        panel = s.deck
+        self.assertEqual(panel.view['limit'], 12)
+        self.assertIn('DX01-T18', panel.library())
+        s.pick('DX01-T18')
+        self.settle()
+        self.assertEqual(panel.view['unit_number'], 'DX01-U09')
+        self.assertIsNotNone(panel.info.photo)
+        panel.switch(1)
+        self.assertNotIn('DX01-T18',panel.library())
+        panel.filter(False)
+        s.pick('DX01-T18')
+        self.assertTrue(panel.primary.instate(['disabled']))
+        self.assertIsNone(panel.info.photo)
+        panel.switch(0)
+        for card in panel.library()[:12]:
+            s.pick(card)
+            panel.primary.invoke()
+        self.settle()
+        self.assertGreater(panel.offset, 0)
+        panel.footer.invoke()
+        panel.footer.invoke()
+        self.assertEqual(len(self.app.match.decks[0].hand), 3)
+        self.assertEqual(panel.view['rows'], [])
+        panel.toggle_hand()
+        s.pick(panel.view['rows'][0])
+        self.settle()
+        faces = [key for row in panel.slots.winfo_children()
+                 for key in row.winfo_children() if hasattr(key, 'photo')]
+        self.assertEqual(len(faces), 3)
+        for key in faces:
+            self.assertLess(key.photo.width(), key.photo.height())
+            self.assertLess(key.photo.height(), key.winfo_height())
+        panel.switch(1)
+        self.assertFalse(s.query.get())
+        self.assertFalse(s.canvas.find_withtag('preview'))
+        self.assertFalse(panel.reveal)
+        self.assertFalse(self.app.match.decks[1].cards)
+
     def test_both_swipes_change_only_the_pressed_rail_and_never_select(self):
         s=self.screen
         with patch.object(s,'pick') as pick:

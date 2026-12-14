@@ -82,6 +82,7 @@ class DicePrompt(Dialog):
                       style="PanelMuted.TLabel").grid(row=10, columnspan=2, sticky="w", pady=(2, 0))
         self.initial_focus = self.initial_focus or strength
         self.roll_button = self.buttons("Roll Dice", self.roll)
+        self.add_entrenched_button()
         if unit and app is not None and not self.targets:
             self.roll_button.state(["disabled"])
         self.window.bind("<Return>", lambda _event: self.roll())
@@ -92,6 +93,10 @@ class DicePrompt(Dialog):
             self.update_pool()
         self.show()
 
+    def add_entrenched_button(self):
+        self.entrenched_button = ttk.Button(self.footer, style="Overlay.TButton",
+                                            command=lambda: self.roll(entrenched=True))
+
     def create_tray(self, *args, **kwargs):
         from .status_rules import StatusDiceTray
         return StatusDiceTray(*args, **kwargs)
@@ -101,11 +106,13 @@ class DicePrompt(Dialog):
 
     def modifier_controls(self, parent, *, style="TRadiobutton", label="PanelMuted.TLabel"):
         self.previous_weapon = self.attack()
-        self.entrenched = tk.IntVar(self.window, -1)
+        self.firing_line = bool(self.app and self.app.match.active_id == self.unit.id and self.unit.card.number == "PA01-U02")
+        self.long_range = bool(self.app and self.app.match.command_used(self.unit.id, "Long Range Assault"))
+        self.stationary = tk.IntVar(self.window, -1)
         self.spend = tk.IntVar(self.window, 0)
         frame = ttk.Frame(parent, style="PanelFill.TFrame")
         self.conditions = []
-        for variable, choices in ((self.entrenched, ("No", "Yes  +2 STR")), (self.spend, ("Skip", "Spend 1 Energy"))):
+        for variable, choices in ((self.stationary, ("No", "Yes +1 STR/ACC")), (self.spend, ("Skip", "Spend 1 Energy"))):
             row = ttk.Frame(frame, style="PanelFill.TFrame")
             prompt = ttk.Label(row, style=label, wraplength=510)
             prompt.pack(side="left", fill="x", expand=True)
@@ -130,24 +137,28 @@ class DicePrompt(Dialog):
         objective, energy = self.conditions
         for row, _, _ in self.conditions:
             row.pack_forget()
-        if attack.objective_check:
-            objective[1].configure(text="Entrenched · On or adjacent to an Objective?")
+        if self.firing_line:
+            objective[1].configure(text="Firing Line · Has Guncannon stayed still this activation?")
             objective[0].pack(fill="x", pady=(0, 8))
-        if attack.energy_option:
+        if attack.energy_option and not (self.long_range and attack.energy_option == "long_range"):
             energy[1].configure(text=attack.energy_prompt + (" · No Energy" if not self.unit.energy else ""))
             energy[2].state(["!disabled"] if self.unit.energy else ["disabled"])
             energy[0].pack(fill="x", pady=(0, 8))
         self.update_pool()
 
-    def options(self):
-        return dict(entrenched=self.entrenched.get() == 1, spend=self.spend.get() == 1)
+    def options(self, *, entrenched=False):
+        if self.firing_line:
+            return dict(firing_line=self.stationary.get() == 1)
+        return dict(entrenched=entrenched, spend=self.spend.get() == 1)
 
-    def modifiers(self):
+    def modifiers(self, *, entrenched=False):
         targets = []
         if self.targets and self.target_choice.current() >= 0:
             ids, _ = self.selected_targets()
             targets = [target for target in self.targets if target.id in ids]
-        return self.attack().modifiers(targets, **self.options())
+        if self.app:
+            return self.app.match.attack_modifiers(self.unit, self.attack(), targets, **self.options(entrenched=entrenched))
+        return self.attack().modifiers(targets, attacker=self.unit, **self.options(entrenched=entrenched))
 
     def base_dice(self):
         attack = self.attack()
@@ -157,14 +168,26 @@ class DicePrompt(Dialog):
             return attack.strength + upgrades + entered
         return whole_number(entered, "Dice", 1, MAX_DICE)
 
-    def dice_count(self):
-        bonus = self.modifiers().strength if self.unit else 0
+    def dice_count(self, *, entrenched=False):
+        bonus = self.modifiers(entrenched=entrenched).strength if self.unit else 0
         return whole_number(self.base_dice() + bonus, "Dice", 0, MAX_DICE)
 
     def update_pool(self, *_args):
         attack = self.attack()
         if attack:
             self.printed.configure(text=attack.details)
+        if attack and attack.objective_check:
+            self.printed.configure(text=attack.details + "\nEntrenched · On or adjacent to an Objective, +2 STR and immune to enemy movement.")
+            for button, near, title in ((self.roll_button, False, "Roll"),
+                                        (self.entrenched_button, True, "Roll Entrenched +2")):
+                try:
+                    label = f"{title} · {self.dice_count(entrenched=near)} D10"
+                except ValueError:
+                    label = title
+                button.configure(text=label)
+            self.entrenched_button.pack(side="right", after=self.roll_button, padx=(8, 0), ipadx=6, ipady=3)
+        else:
+            self.entrenched_button.pack_forget()
         try:
             note = self.modifiers().summary if attack else ""
             self.pool.set(f"Pool  ·  {self.dice_count()} D10" + (f"  ·  {note}" if note else ""))
@@ -175,7 +198,7 @@ class DicePrompt(Dialog):
     def selected_targets(self):
         return [self.targets[self.target_choice.current()].id], None
 
-    def roll(self):
+    def roll(self, *, extra=False, entrenched=False):
         target = None
         try:
             if self.unit and self.app is not None:
@@ -184,9 +207,7 @@ class DicePrompt(Dialog):
                 if self.target_choice.current() < 0:
                     raise ValueError("Choose a deployed enemy target.")
                 target = self.targets[self.target_choice.current()]
-            if self.unit and self.attack().objective_check and self.entrenched.get() < 0:
-                raise ValueError("Confirm whether Guntank is on or adjacent to an Objective.")
-            count = self.dice_count()
+            count = self.dice_count(entrenched=entrenched)
             accuracy = whole_number(self.accuracy.get(), "Accuracy modifier", -99, 99)
         except ValueError as error:
             self.error(str(error))
@@ -195,12 +216,14 @@ class DicePrompt(Dialog):
         if attack and target is not None:
             ids, terrain = self.selected_targets()
             base = self.base_dice()
-            options = self.options()
+            options = self.options(entrenched=entrenched)
             if not self.app.edit(lambda m: m.declare_attack(self.unit.id, ids, attack, base, accuracy,
-                                                           terrain=terrain, **options), self.window):
+                                                           terrain=terrain, extra=extra, **options), self.window):
                 return
             self.revision = self.app.revision
+            target = self.app.match.attack_target(self.app.match.pending_attack["target"])
             count = self.app.match.pending_attack["count"]
+            accuracy = self.app.match.pending_attack["accuracy"]
         title = f"{self.unit.label}  /  {attack.name}" if attack else "Free Roll"
         parent = self.window.master
         self.window.destroy()

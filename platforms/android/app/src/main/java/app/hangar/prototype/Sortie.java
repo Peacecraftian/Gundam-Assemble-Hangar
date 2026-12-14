@@ -8,12 +8,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import java.io.InputStream;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Set;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.*;
 import com.chaquo.python.PyException;
 import com.chaquo.python.PyObject;
@@ -23,7 +21,6 @@ import java.util.List;
 
 final class Sortie extends LinearLayout {
     private final Activity activity;
-    private final Set<String> fullArt = new HashSet<>();
     private final HashMap<String,Bitmap> thumbnails = new HashMap<>();
     private final PyObject session;
     private final Typeface font;
@@ -34,7 +31,15 @@ final class Sortie extends LinearLayout {
     private final LinearLayout[] lists = new LinearLayout[2];
     private final ArrayList<String> scenarioIds = new ArrayList<>();
     private final Spinner scenario;
-    private final NumberPicker phases;
+    private final Button phaseValue;
+    private int phaseCount = 2;
+    private final TextView readiness;
+    private final TextView[] counts = new TextView[2];
+    private final Button[] addButtons = new Button[2];
+    private final SortiePanel.Counter[] stats = new SortiePanel.Counter[3];
+    private TextView cardName, cardTitle, cardCode, selectedRow;
+    private ImageView fullCard;
+    private PyObject inspected;
     private final Button start;
     private final boolean saved;
 
@@ -42,11 +47,6 @@ final class Sortie extends LinearLayout {
         super(activity);
         this.activity = activity;
         this.session = session;
-        try {
-            fullArt.addAll(Arrays.asList(activity.getAssets().list("sortie")));
-        } catch (IOException e) {
-            throw new IllegalStateException("Could not read the Sortie art catalog", e);
-        }
         this.font = font;
         this.onStart = onStart;
         saved = session.get("match") != null;
@@ -61,75 +61,177 @@ final class Sortie extends LinearLayout {
             return insets;
         });
         addView(((TabletActivity)activity).header(0));
+        boolean wide = getResources().getConfiguration().screenWidthDp >= 900;
+        boolean tall = getResources().getConfiguration().screenHeightDp >= 700;
+        if (wide && tall) {
+            LinearLayout intro = new LinearLayout(activity);
+            intro.setGravity(Gravity.CENTER_VERTICAL);
+            TextView heading=text("Mission Sortie",25);
+            heading.setTextColor(ConsoleSkin.INK);
+            intro.addView(heading);
+            TextView hint = text("Tap to inspect. Hold and drag cards into a squad or drag to reorder.",13);
+            hint.setTextColor(0xffb4bcb5);
+            hint.setPadding(dp(22),0,0,0);
+            intro.addView(hint);
+            addView(intro,-1,dp(48));
+        }
+        LinearLayout columns = new LinearLayout(activity);
+        LinearLayout assembly = this;
+        if (wide) {
+            catalogPanel(columns);
+            inspectionPanel(columns);
+            assembly = column(columns,38,false);
+            assembly.addView(SortiePanel.rail(activity,"03","Squad Assembly",false));
+        }
         LinearLayout options = new LinearLayout(activity);
         options.setGravity(Gravity.CENTER_VERTICAL);
-        addView(options);
-        options.addView(text("Scenario", 16));
-        ArrayList<String> missions = new ArrayList<>();
-        missions.add("No scenario");
-        scenarioIds.add("");
-        session.get("scenarios").asMap().forEach((id,name) -> {
-            scenarioIds.add(id.toString()); missions.add(name.toString());
-        });
-        scenario = new Spinner(activity, Spinner.MODE_DIALOG);
+        assembly.addView(options,-1,dp(54));
+        scenario = BridgeDialog.spinner(activity);
         scenario.setContentDescription("Choose scenario");
-        scenario.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_spinner_dropdown_item, missions));
-        options.addView(scenario, new LayoutParams(0,dp(52),1));
-        options.addView(text("Phases",16));
-        phases = new NumberPicker(activity);
-        phases.setMinValue(1);
-        phases.setMaxValue(99);
-        phases.setValue(2);
-        phases.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
-        options.addView(phases,dp(72),dp(88));
-        LinearLayout columns = new LinearLayout(activity);
+        scenario.setBackground(ConsoleSkin.plate(activity,0xff151a1b,ConsoleSkin.WELL,ConsoleSkin.EDGE));
+        setScenarios("");
+        options.addView(scenario, new LayoutParams(0,dp(46),1));
+        TextView phaseLabel = text("PHASES",11);
+        phaseLabel.setPadding(dp(7),0,dp(4),0);
+        options.addView(phaseLabel);
+        Button down=button("−",()->setPhases(phaseCount-1));
+        down.setContentDescription("Decrease phases");
+        options.addView(down,dp(48),dp(48));
+        phaseValue = button("02",this::choosePhases);
+        phaseValue.setContentDescription("Phases 2");
+        options.addView(phaseValue,dp(48),dp(48));
+        Button up=button("+",()->setPhases(phaseCount+1));
+        up.setContentDescription("Increase phases");
+        options.addView(up,dp(48),dp(48));
         addView(columns,new LayoutParams(-1,0,1));
-        if(getResources().getConfiguration().screenWidthDp>=900) catalogPanel(columns);
-        for (int side=0;side<2;side++) buildSquad(columns,side);
+        for (int side=0;side<2;side++) buildSquad(wide ? assembly : columns,side,wide);
+        if (wide) {
+            LinearLayout actions = new LinearLayout(activity);
+            for(int side=0;side<2;side++) {
+                final int player = side;
+                Button add = button("",()->addSelection(player));
+                add.setTextSize(14);
+                CardPanel.key(add,false);
+                actions.addView(add,new LayoutParams(0,dp(50),1));
+                addButtons[side] = add;
+            }
+            assembly.addView(actions);
+        }
         LinearLayout footer = new LinearLayout(activity);
-        footer.setGravity(Gravity.END);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setBackground(ConsoleSkin.plate(activity,0xff343e40,0xff242b2d,ConsoleSkin.EDGE));
+        readiness = text("",13);
+        readiness.setPadding(dp(10),0,dp(4),0);
+        footer.addView(readiness,new LayoutParams(0,-2,1));
         Button fullscreen=button(TabletDisplay.label(activity),()->{});
         fullscreen.setOnClickListener(v->{TabletDisplay.toggle(activity); fullscreen.setText(TabletDisplay.label(activity));});
         footer.addView(fullscreen);
-
         addView(footer);
         if (saved) footer.addView(button("Resume match",resume));
         start = button("Start match",this::confirmStart);
-        ConsoleSkin.primary(start);
-        footer.addView(start);
+        CardPanel.key(start,true);
+        start.setCompoundDrawables(ConsoleSkin.hazard(activity),null,null,null);
+        start.setCompoundDrawablePadding(dp(8));
+        footer.addView(start,dp(158),dp(52));
         updateStart();
     }
 
+    private void setPhases(int count) {
+        phaseCount = Math.max(1,Math.min(99,count));
+        phaseValue.setText(String.format(java.util.Locale.ROOT,"%02d",phaseCount));
+        phaseValue.setContentDescription("Phases "+phaseCount);
+    }
+
+    private void choosePhases() {
+        NumberPicker picker = new NumberPicker(activity);
+        picker.setMinValue(1);
+        picker.setMaxValue(99);
+        picker.setValue(phaseCount);
+        picker.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+        ConsoleSkin.dialog(activity).setTitle("Phases").setView(picker)
+                .setPositiveButton("Apply",(d,w)->setPhases(picker.getValue()))
+                .setNegativeButton("Cancel",null).show();
+    }
+
     void refreshScenarios() {
-        String selected=scenarioIds.get(scenario.getSelectedItemPosition());
+        setScenarios(scenarioIds.get(scenario.getSelectedItemPosition()));
+    }
+
+    private void setScenarios(String selected) {
         scenarioIds.clear(); scenarioIds.add("");
         ArrayList<String> labels=new ArrayList<>(); labels.add("No scenario");
         session.get("scenarios").asMap().forEach((id,name) -> {
             scenarioIds.add(id.toString()); labels.add(name.toString());
         });
-        scenario.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,labels));
+        scenario.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_spinner_dropdown_item,labels) {
+            @Override public View getView(int pos,View convert,android.view.ViewGroup parent) {
+                TextView label = ConsoleSkin.title(activity,getItem(pos)+"  ▾",14);
+                label.setGravity(Gravity.CENTER_VERTICAL);
+                label.setPadding(dp(8),0,dp(3),0);
+                return label;
+            }
+        });
         scenario.setSelection(Math.max(0,scenarioIds.indexOf(selected)));
     }
 
-    private void buildSquad(LinearLayout columns, int side) {
+    private LinearLayout column(LinearLayout parent,int weight,boolean warm) {
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(VERTICAL);
+        if (warm) panel.setBackground(CardPanel.smoothSurround(activity));
+        else ConsoleSkin.panel(panel,ConsoleSkin.PANEL);
+        panel.setPadding(dp(7),dp(7),dp(7),dp(6));
+        LayoutParams p = new LayoutParams(0,-1,weight);
+        p.setMargins(dp(3),dp(5),dp(3),dp(6));
+        parent.addView(panel,p);
+        return panel;
+    }
+
+    private void buildSquad(LinearLayout columns, int side, boolean stacked) {
         squads.add(new ArrayList<>());
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(VERTICAL);
-        ConsoleSkin.panel(panel,ConsoleSkin.HOUSING[side]);
-        panel.setPadding(dp(8),dp(4),dp(8),dp(4));
-        LayoutParams column = new LayoutParams(0,-1,1);
-        column.setMargins(dp(3),0,dp(3),dp(4));
+        panel.setBackground(ConsoleSkin.plate(activity,ConsoleSkin.WELL,0xff14191a,0xff0c1111));
+        panel.setPadding(dp(2),dp(2),dp(2),dp(2));
+        LayoutParams column = stacked ? new LayoutParams(-1,0,1) : new LayoutParams(0,-1,1);
+        column.setMargins(dp(2),0,dp(2),dp(4));
         columns.addView(panel,column);
+        LinearLayout identity = new LinearLayout(activity);
+        identity.setBackground(CardPanel.playerPlate(activity,side));
+        identity.setGravity(Gravity.CENTER_VERTICAL);
+        // Keep the full 48dp name and picker targets inside the enamel lip.
+        identity.setPadding(dp(11),dp(5),dp(9),dp(5));
+        panel.addView(identity,-1,dp(48)+2*dp(5));
         String team = side==0 ? "Blue" : "Red";
+        TextView player = text("P"+(side+1),12);
+        player.setTextColor(CardPanel.PLAYER_TAG);
+        identity.addView(player);
         EditText name = new EditText(activity);
         name.setSingleLine(true);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         name.setText(team);
         name.setSelectAllOnFocus(true);
         name.setContentDescription(team+" player name");
+        name.setTypeface(font);
+        name.setTextSize(16);
+        name.setTextColor(CardPanel.PLAYER_INK[side]);
+        name.setPadding(dp(8),0,dp(4),0);
+        name.setBackgroundTintList(new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_focused},{}},
+                new int[]{0xffd1edff,android.graphics.Color.TRANSPARENT}));
         names[side]=name;
-        panel.addView(name);
-        panel.addView(button("Add unit to "+team,() -> chooseCard(side,squads.get(side).size())));
+        identity.addView(name,new LayoutParams(0,dp(48),1));
+        counts[side] = text("0 units",12);
+        counts[side].setTextColor(ConsoleSkin.TEAM[side]);
+        identity.addView(counts[side]);
+        Button choose = button(stacked ? "+" : "Add unit to "+team,() -> chooseCard(side,squads.get(side).size()));
+        choose.setContentDescription("Add unit to "+team);
+        if(stacked) {
+            choose.setTextSize(22);
+            identity.addView(choose,dp(48),dp(48));
+        } else {
+            CardPanel.key(choose,false);
+            panel.addView(choose);
+        }
         ScrollView scroll = new ScrollView(activity);
         panel.addView(scroll,new LayoutParams(-1,0,1));
         lists[side] = new LinearLayout(activity);
@@ -139,13 +241,33 @@ final class Sortie extends LinearLayout {
     }
 
     private void catalogPanel(LinearLayout columns){
-        LinearLayout catalog=new LinearLayout(activity);catalog.setOrientation(VERTICAL);
-        ConsoleSkin.panel(catalog,ConsoleSkin.PANEL);catalog.setPadding(dp(6),dp(4),dp(6),dp(4));
-        LayoutParams p=new LayoutParams(0,-1,1.1f);p.setMargins(dp(3),0,dp(3),dp(4));columns.addView(catalog,p);
-        catalog.addView(ConsoleSkin.title(activity,"Unit Catalog",19));
-        EditText search=new EditText(activity);search.setSingleLine(true);search.setHint("Search published units");catalog.addView(search);
-        ScrollView scroll=new ScrollView(activity);catalog.addView(scroll,new LayoutParams(-1,0,1));
-        LinearLayout rows=new LinearLayout(activity);rows.setOrientation(VERTICAL);scroll.addView(rows);
+        LinearLayout catalog=column(columns,27,false);
+        LinearLayout rail=SortiePanel.rail(activity,"01","Unit Catalog",false);
+        TextView total=text(cards.size()+" cards",12);
+        rail.addView(total);
+        catalog.addView(rail);
+        EditText search=new EditText(activity);
+        search.setSingleLine(true);
+        search.setHint("Search name or card ID");
+        search.setTextSize(15);
+        search.setTextColor(ConsoleSkin.INK);
+        search.setHintTextColor(0xffb4bcb5);
+        search.setPadding(dp(8),0,dp(6),0);
+        search.setBackground(ConsoleSkin.plate(activity,0xff141a1b,ConsoleSkin.WELL,ConsoleSkin.EDGE));
+        LayoutParams searchBox=new LayoutParams(-1,dp(48));
+        searchBox.setMargins(0,dp(6),0,dp(6));
+        LinearLayout searchRow=new LinearLayout(activity);
+        searchRow.addView(search,new LayoutParams(0,-1,1));
+        Button clear=button("×",()->search.setText(""));
+        clear.setContentDescription("Clear search");
+        clear.setTextSize(22);
+        searchRow.addView(clear,dp(48),-1);
+        catalog.addView(searchRow,searchBox);
+        ScrollView scroll=new ScrollView(activity);
+        catalog.addView(scroll,new LayoutParams(-1,0,1));
+        LinearLayout rows=new LinearLayout(activity);
+        rows.setOrientation(VERTICAL);
+        scroll.addView(rows);
         for(PyObject card:cards){
             String number=card.get("number").toString();
             TextView tile=text(card.get("name")+"\n"+number,15);
@@ -153,20 +275,108 @@ final class Sortie extends LinearLayout {
             portrait(tile,card);rows.addView(tile);
             tile.setTag(normalize(card.get("name")+" "+card.get("title")+" "+number));
             tile.setContentDescription("Catalog "+card.get("name")+" "+number);
-            tile.setOnClickListener(v->viewCard(card));
+            catalogStyle(tile,false);
+            tile.setOnFocusChangeListener((v,focused)->catalogStyle(tile,selectedRow==tile));
+            tile.setFocusable(true);
+            tile.setOnClickListener(v->{
+                if (tile == selectedRow) viewCard(card);
+                else inspect(tile,card);
+            });
             tile.setOnLongClickListener(v->v.startDragAndDrop(null,new android.view.View.DragShadowBuilder(v),number,0));
         }
         search.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int c,int n){}
             public void onTextChanged(CharSequence s,int a,int b,int c){
                 String q=normalize(s.toString());
+                int hits=0;
                 for(int i=0;i<rows.getChildCount();i++){
                     android.view.View item=rows.getChildAt(i);
                     item.setVisibility(item.getTag().toString().contains(q)?VISIBLE:GONE);
+                    if(item.getVisibility()==VISIBLE) hits++;
                 }
+                total.setText(hits+" / "+cards.size());
+                if(selectedRow!=null && selectedRow.getVisibility()!=VISIBLE) inspect(null,null);
+                scroll.scrollTo(0,0);
             }
             public void afterTextChanged(android.text.Editable s){}
         });
+    }
+
+    private void inspectionPanel(LinearLayout columns) {
+        LinearLayout panel=column(columns,35,true);
+        panel.addView(SortiePanel.rail(activity,"02","Card Inspection",true));
+        LinearLayout info=new LinearLayout(activity);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        cardName=ConsoleSkin.title(activity,"No card selected",18);
+        cardName.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        info.addView(cardName,new LayoutParams(0,-2,1));
+        cardCode=SortiePanel.tag(activity,"–");
+        info.addView(cardCode);
+        panel.addView(info,-1,dp(36));
+        cardTitle=text("Tap a unit in the catalog to inspect it.",13);
+        cardTitle.setTextColor(0xffd0c3b1);
+        cardTitle.setMaxLines(2);
+        panel.addView(cardTitle);
+        fullCard=new SortiePanel.Inspection(activity);
+        fullCard.setOnClickListener(v->{if(inspected!=null)viewCard(inspected);});
+        fullCard.setEnabled(false);
+        fullCard.setFocusable(true);
+        LayoutParams area=new LayoutParams(-1,0,1);
+        area.setMargins(0,dp(6),0,dp(6));
+        panel.addView(fullCard,area);
+        LinearLayout bank=new LinearLayout(activity);
+        bank.setBackground(CardPanel.well(activity));
+        bank.setPadding(dp(3),dp(4),dp(3),dp(4));
+        stats[0]=new SortiePanel.Counter(activity,"PRINTED HP","♥",0xffff6494);
+        stats[1]=new SortiePanel.Counter(activity,"VP VALUE","⚑",ConsoleSkin.AMBER);
+        stats[2]=new SortiePanel.Counter(activity,"START ROUND","◷",ConsoleSkin.TEAM[0]);
+        for(SortiePanel.Counter counter:stats)bank.addView(counter,new LayoutParams(0,-1,1));
+        panel.addView(bank,-1,dp(72));
+    }
+
+    private void catalogStyle(TextView tile,boolean selected) {
+        tile.setSelected(selected);
+        int rim=tile.isFocused()?0xffd1edff:selected?ConsoleSkin.AMBER:0xff151a1c;
+        tile.setBackground(ConsoleSkin.plate(activity,selected?0xff543c26:0xff242c2e,
+                selected?0xff392f25:ConsoleSkin.WELL,rim));
+        tile.setTextColor(selected?ConsoleSkin.AMBER:ConsoleSkin.INK);
+    }
+
+    private void inspect(TextView row,PyObject card) {
+        if(selectedRow!=null){
+            catalogStyle(selectedRow,false);
+        }
+        selectedRow=row;
+        inspected=card;
+        if(row!=null){
+            catalogStyle(row,true);
+        }
+        cardName.setText(card==null?"No card selected":card.get("name").toString());
+        cardTitle.setText(card==null?"Tap a unit in the catalog to inspect it.":card.get("title").toString()
+                +(card.get("mass_produced").toBoolean()?" · Mass Produced":""));
+        cardCode.setText(card==null?"–":card.get("number").toString());
+        fullCard.setEnabled(card!=null);
+        fullCard.setContentDescription(card==null?null:"View "+card.get("name")+" "+card.get("number"));
+        fullCard.setImageDrawable(card==null?null:ConsoleSkin.art(activity,sortieImage(card)));
+        String[] fields={"hp","vp","timeline"};
+        for(int i=0;i<stats.length;i++){
+            PyObject value=card==null?null:card.get(fields[i]);
+            stats[i].setValue(value==null?-1:value.toInt());
+        }
+        updateStart();
+    }
+
+    private boolean canAdd(int side) {
+        return inspected!=null && (inspected.get("mass_produced").toBoolean()
+                || !squads.get(side).contains(inspected.get("number").toString()));
+    }
+
+    private void addSelection(int side) {
+        if(!canAdd(side))return;
+        squads.get(side).add(inspected.get("number").toString());
+        drawSquad(side);
+        ScrollView scroll=(ScrollView)lists[side].getParent();
+        scroll.post(()->scroll.fullScroll(FOCUS_DOWN));
     }
 
     private void enableDrop(ScrollView scroll,int side){
@@ -276,8 +486,7 @@ final class Sortie extends LinearLayout {
     }
 
     private String sortieImage(PyObject card) {
-        String name = card.get("number").toString() + ".webp";
-        return fullArt.contains(name) ? "sortie/" + name : card.get("image").toString();
+        return ConsoleSkin.sortieImage(activity, card.get("number").toString(), card.get("image").toString());
     }
 
     private void viewCard(PyObject card) {
@@ -296,6 +505,12 @@ final class Sortie extends LinearLayout {
                 throw new IllegalStateException(path, e);
             }
             if (thumbnail == null) throw new IllegalStateException("Unreadable card: " + path);
+            // Keep rules text out of small portraits when the full-art front is available.
+            if (path.startsWith("sortie/")) {
+                int h = Math.round(thumbnail.getHeight()*.65f);
+                int w = Math.min(thumbnail.getWidth(), Math.round(h*1.55f));
+                thumbnail = Bitmap.createBitmap(thumbnail,(thumbnail.getWidth()-w)/2,0,w,h);
+            }
             thumbnails.put(path, thumbnail);
         }
         BitmapDrawable icon = new BitmapDrawable(getResources(), thumbnail);
@@ -320,7 +535,15 @@ final class Sortie extends LinearLayout {
             LinearLayout row = new LinearLayout(activity);
             row.setGravity(Gravity.CENTER_VERTICAL);
             list.addView(row);
-            TextView label=text("#"+(slot+1)+"  "+card.get("name")+" · "+number,16);
+            TextView badge=ConsoleSkin.title(activity,String.format(java.util.Locale.ROOT,"%02d",slot+1),13);
+            badge.setTypeface(ConsoleSkin.digits(activity));
+            badge.setTextColor(ConsoleSkin.TEAM[side]);
+            badge.setBackground(ConsoleSkin.plate(activity,ConsoleSkin.HOUSING[side],ConsoleSkin.WELL,ConsoleSkin.EDGE));
+            row.addView(badge,dp(26),dp(28));
+            TextView label=text(card.get("name")+"\n"+number,14);
+            label.setTextColor(ConsoleSkin.INK);
+            label.setPadding(dp(6),0,0,0);
+            label.setContentDescription("Slot "+(slot+1)+" "+card.get("name")+" "+number);
             portrait(label,card);
             row.addView(label,new LayoutParams(0,-2,1));
             label.setMinHeight(dp(52)); label.setGravity(Gravity.CENTER_VERTICAL);
@@ -340,7 +563,21 @@ final class Sortie extends LinearLayout {
         updateStart();
     }
 
-    private void updateStart() { start.setEnabled(!squads.get(0).isEmpty() && !squads.get(1).isEmpty()); }
+    private void updateStart() {
+        boolean ready=!squads.get(0).isEmpty() && !squads.get(1).isEmpty();
+        start.setEnabled(ready);
+        readiness.setText(ready?"●  Ready to start":"Add a unit to each squad");
+        readiness.setTextColor(ready?0xffb2d98a:ConsoleSkin.AMBER);
+        for(int i=0;i<2;i++){
+            int n=squads.get(i).size();
+            counts[i].setText(n+(n==1?" unit":" units"));
+            if(addButtons[i]==null)continue;
+            boolean can=canAdd(i);
+            String player="Player "+(i+1);
+            addButtons[i].setEnabled(can);
+            addButtons[i].setText(inspected!=null && !can?"In "+player+" Squad":"+  Add to "+player);
+        }
+    }
     private void confirmStart() {
         for (EditText name : names) if (name.getText().toString().trim().isEmpty()) {
             name.setError("Enter a player name"); name.requestFocus(); return;
@@ -353,9 +590,9 @@ final class Sortie extends LinearLayout {
     private void startMatch() {
         try {
             session.callAttr("start",names[0].getText().toString(),names[1].getText().toString(),
-                    phases.getValue(),scenarioIds.get(scenario.getSelectedItemPosition()),new JSONArray(squads).toString());
+                    phaseCount,scenarioIds.get(scenario.getSelectedItemPosition()),new JSONArray(squads).toString());
         } catch (PyException e) {
-            ConsoleSkin.dialog(activity).setMessage(e.getMessage()).setPositiveButton("OK",null).show();
+            ConsoleSkin.dialog(activity).setTitle("Check the entry").setMessage(e.getMessage()).setPositiveButton("OK",null).show();
             return;
         }
         onStart.run();

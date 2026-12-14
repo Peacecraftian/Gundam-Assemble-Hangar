@@ -1,24 +1,28 @@
 import math
 import sqlite3
 import tkinter as tk
-from collections import deque
+from collections import Counter, deque
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from tkinter import filedialog, font, messagebox, ttk
+from tkinter import filedialog, font, ttk
+
+from .dialogs import messagebox
 from uuid import uuid4
 
 from PIL import Image, ImageDraw
 
-from .artwork import map_token_art, objective_art, published_token_art, scenario_token_art, token_puff_art
+from . import battlefield_panel as panel
+from .artwork import hazard_mark, map_token_art, objective_art, published_token_art, scenario_token_art, token_puff_art
 from .battlefield_stars import draw_ground_stars
 from .dialogs import overflow_scrollbar
 from .scenarios import (
     DEFAULT_PALETTE, HEX_COLUMN_LENGTHS, HEX_KEYS, MISSION_FIELDS, NEW_SCENARIO, NUMBERED_TOKENS, PALETTES, SPECIAL_TERRAIN,
-    SPECIAL_TERRAIN_RULES, TERRAIN, TOKENS, read_scenario_file, scenario_choices, set_scenario_token, write_scenario_file,
+    SPECIAL_TERRAIN_RULES, TERRAIN, TOKENS, hex_label, locator_entries, move_objective, objective_locations, with_objective_scores,
+    read_scenario_file, scenario_choices, set_scenario_token, write_scenario_file,
 )
 from .storage import LOCAL_SCENARIO_PREFIX, UNDO_LIMIT, SaveConflict
-from .theme import FooterButton, AMBER, BORDER, CELL, DISPLAY_FAMILY, FOCUS, INK, PANEL, SIDES, app_cursor, panel_heading
+from .theme import AMBER, BORDER, CELL, FOCUS, INK, PANEL, SCORE_FAMILY, app_cursor, families
 
 
 SCENARIO_FILE_TYPES = (("Scenario JSON", "*.json"),)
@@ -28,8 +32,8 @@ PLACEMENT_SCALES = (.84, .67, .85, 1.17, 1.07, .97, 1)
 
 
 def terrain_swatch(color):
-    swatch = Image.new("RGBA", (24, 24))
-    ImageDraw.Draw(swatch).polygon(((1, 12), (6, 2), (18, 2), (23, 12), (18, 22), (6, 22)),
+    swatch = Image.new("RGBA", (34, 30))
+    ImageDraw.Draw(swatch).polygon(((1, 15), (9, 1), (25, 1), (33, 15), (25, 29), (9, 29)),
                                    fill=color, outline=HEX_DIVIDER)
     return swatch
 
@@ -53,86 +57,34 @@ class BattlefieldScreen:
         self.placement_photos = ()
         self.undo_cells = deque(maxlen=UNDO_LIMIT)
         self.redo_cells = deque(maxlen=UNDO_LIMIT)
+        panel.setup_styles(app.root)
+        self.moving = None
+        self.filter = None
+        self.expanded = self.erasing = False
+        self.locators = {}
+        self.counts = {}
         self.frame = app.workspace.layer(parent)
-        self.frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=10)
-        self.frame.columnconfigure((0, 2), weight=1, uniform="battlefield_menus", minsize=215)
-        self.frame.columnconfigure(1, weight=4, minsize=340)
+        self.frame.grid(row=1, column=0, sticky="nsew", pady=(0, 4))
         self.frame.rowconfigure(0, weight=1)
-        left = ttk.Frame(self.frame, style="Panel.TFrame", padding=8)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
-        panel_heading(left, "01", "Mission briefing").pack(fill="x")
-        self.choice = ttk.Combobox(left, state="readonly", width=20)
-        self.choice.pack(fill="x", pady=10)
-        self.choice.bind("<<ComboboxSelected>>", self.select)
-        self.link_notice = ttk.Label(left, text="The match’s scenario is unavailable.",
-                                     style="PanelMuted.TLabel", wraplength=200)
-        self.edit_button = ttk.Button(left, text="Edit Mode", style="Quiet.TButton", command=self.start_edit)
-        self.edit_button.pack(anchor="w", padx=3)
-        self.briefing_frame = ttk.Frame(left, style="PanelFill.TFrame")
-        self.briefing_frame.pack(fill="both", expand=True)
-        self.briefing = tk.Text(self.briefing_frame, width=20, height=10, wrap="word", background=PANEL,
-                               foreground=INK, borderwidth=0, highlightthickness=0,
-                               font=("Segoe UI", 10), padx=8, pady=4)
-        self.briefing.tag_configure("heading", foreground=AMBER, font=(DISPLAY_FAMILY, 11, "bold"),
-                                    spacing1=4, spacing3=1)
-        self.briefing.tag_configure("title", font=(DISPLAY_FAMILY, 12, "bold"))
-        self.briefing.tag_configure("paragraph_gap", font=("Segoe UI", -4), spacing3=14)
-        scrollbar = ttk.Scrollbar(self.briefing_frame, orient="vertical", command=self.briefing.yview)
-        scrollbar.pack(side="right", fill="y")
-        self.briefing.configure(yscrollcommand=scrollbar.set)
-        self.briefing.pack(side="left", fill="both", expand=True)
-        self.editor = self.build_editor(left)
-        self.canvas = app.workspace.layer(self.frame)
-        self.canvas.configure(takefocus=True)
-        self.canvas.grid(row=0, column=1, sticky="nsew")
-        style = ttk.Style(self.frame)
-        self.map_font = font.Font(root=self.canvas, font=style.lookup("TLabel", "font"))
-        self.objective_font = font.Font(root=self.canvas, font=style.lookup("PanelCode.TLabel", "font"))
-        self.objective_font.configure(weight="bold")
-        self.side_name_font = font.Font(root=self.canvas, font=style.lookup("Name0.TEntry", "font"))
-        self.side_meta_font = font.Font(root=self.canvas, font=style.lookup("SideMeta0.TLabel", "font"))
-        self.side_badges = [app.photos.get(objective_art, side) for side in range(2)]
-        right = ttk.Frame(self.frame, style="Panel.TFrame", padding=(10, 8))
-        right.grid(row=0, column=2, sticky="nsew", padx=(12, 0))
-        right.columnconfigure(0, weight=1)
-        right.rowconfigure(0, weight=1)
-        legend_panel = ttk.Frame(right, style="PanelFill.TFrame")
-        legend_panel.grid(row=0, column=0, sticky="nsew")
-        palette = self.build_palette(legend_panel)
-        self.build_terrain_hud(right, style)
-        for role in ("Quiet", "Primary"):
-            style.configure(f"Brush.{role}.TButton", anchor="w", padding=(5, 1))
-        panel_heading(palette, "02", "Terrain").pack(fill="x")
-        ttk.Label(palette, text="PALETTE", style="Panel.FieldLabel.TLabel").pack(anchor="w", pady=(6, 2))
-        self.palette_choice = ttk.Combobox(palette, state="readonly", width=16,
-                                          values=[name.title() for name in PALETTES])
-        self.palette_choice.pack(fill="x", pady=(0, 6))
-        self.palette_choice.bind("<<ComboboxSelected>>", self.choose_palette)
-        for key, label in TERRAIN.items():
-            self.legend(palette, "terrain", key, label, None)
-        panel_heading(palette, "03", "Special Terrain").pack(fill="x", pady=(8, 0))
-        for key, (label, artwork) in SPECIAL_TERRAIN.items():
-            self.legend(palette, "special_terrain", key, label, app.photos.get(published_token_art, artwork, 27))
-        panel_heading(palette, "04", "Tokens").pack(fill="x", pady=(8, 0))
-        for key, (label, artwork) in TOKENS.items():
-            self.legend(palette, "token", key, label, app.photos.get(scenario_token_art, artwork, 27))
-        self.footer = ttk.Frame(self.frame, style="Rail.TFrame", padding=(8, 4))
-        self.footer.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(6, 0))
-        for label, command in (("Import", self.import_scenario), ("Export", self.export_scenario)):
-            FooterButton(self.footer, text=label, style="Quiet.TButton", command=command).pack(
-                side="left", padx=(0, 6),
-            )
-        self.undo_button = FooterButton(self.footer, text="Undo", style="Quiet.TButton",
-                                      command=lambda: self.apply_history(self.undo_cells, self.redo_cells))
-        self.redo_button = FooterButton(self.footer, text="Redo", style="Quiet.TButton",
-                                      command=lambda: self.apply_history(self.redo_cells, self.undo_cells))
-        self.update_history_buttons()
-        self.save_button = FooterButton(self.footer, text="Save", style="Primary.TButton", command=self.save_edit)
-        self.cancel_button = FooterButton(self.footer, text="Cancel", style="Quiet.TButton", command=self.cancel_edit)
-        self.delete_button = FooterButton(self.footer, text="Delete", style="Danger.TButton", command=self.delete_edit)
-        self.hint = ttk.Label(self.footer, text="")
-        self.hint.pack(side="left", fill="x", expand=True, padx=(4, 6))
-        self.footer.bind("<Configure>", self.layout_footer)
+        self.header = next(iter(parent.grid_slaves(row=0, column=0)), None)
+        self.left = ttk.Frame(self.frame, style="CardPlate.TFrame", padding=12)
+        self.left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        self.build_briefing(self.left)
+        self.plot = ttk.Frame(self.frame, style="Rail.TFrame", padding=7)
+        self.plot.grid(row=0, column=1, sticky="nsew")
+        self.canvas = tk.Canvas(self.plot, background=panel.GLASS, takefocus=True, width=1, height=1,
+                                highlightthickness=2, highlightbackground="#101615", highlightcolor=FOCUS)
+        self.side_badges = [app.photos.get(objective_art, side, 26) for side in range(2)]
+        for side in (0, 1):
+            rail = panel.player_rail(self.plot, app.photos, side, self.side_badges[side])
+            rail.pack(side="top" if side else "bottom", fill="x")
+        self.canvas.pack(fill="both", expand=True, pady=5)
+        self.objective_font = font.Font(root=self.canvas, family=families(app.root)[1], weight="bold")
+        self.right = ttk.Frame(self.frame, style="Panel.TFrame", padding=9)
+        self.right.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
+        self.build_palette(self.right)
+        self.build_footer()
+        self.layout_panels()
         self.selected = HEX_KEYS[0]
         self.canvas.bind("<Configure>", self.draw, add="+")
         self.canvas.bind("<FocusIn>", self.draw)
@@ -143,6 +95,7 @@ class BattlefieldScreen:
             self.canvas.bind(f"<B{button}-Motion>", lambda event, clear=clear: self.drag_terrain(event, clear=clear))
             self.canvas.bind(f"<ButtonRelease-{button}>",
                              lambda event, clear=clear: self.end_terrain_stroke(event, clear=clear))
+        self.canvas.bind("<Escape>", self.escape)
         self.canvas.bind("<space>", lambda _event: self.paint_selected())
         self.canvas.bind("<Delete>", lambda _event: self.paint_selected(clear=True))
         for key in ("Left", "Right", "Up", "Down"):
@@ -153,17 +106,202 @@ class BattlefieldScreen:
     def editing(self):
         return self.draft_cells is not None
 
-    def layout_footer(self, _event=None):
-        # Preserve brush guidance without squeezing the seven editing actions.
-        stacked = self.editing and self.footer.winfo_width() < 1100
-        side = "top" if stacked else "left"
-        if str(self.hint.pack_info().get("side")) == side:
+    def layout_panels(self):
+        for column, weight in enumerate((24, 50, 26)):
+            self.frame.columnconfigure(column, weight=(0 if self.expanded and column != 1 else weight),
+                                       uniform="desk" if not self.expanded else "")
+        if self.expanded:
+            self.left.grid_remove()
+            self.right.grid_remove()
+        else:
+            self.left.grid()
+            self.right.grid()
+        self.expand_button.configure(text="Restore Map" if self.expanded else "Expand Map")
+
+    def escape(self, _event):
+        if self.moving:
+            self.arm_marker(self.moving)
+            return "break"
+        if self.expanded:
+            self.toggle_expand()
+            return "break"
+
+    def toggle_expand(self):
+        self.expanded = not self.expanded
+        if self.header is not None:
+            if self.expanded:
+                self.header.grid_remove()
+            else:
+                self.header.grid()
+        self.filter = None
+        self.layout_panels()
+        self.canvas.focus_set()
+        self.draw()
+
+    def build_briefing(self, left):
+        heading, _ = families(left)
+        self.brief_title = panel.heading(left, "01", "Mission Briefing", warm=True)
+        self.brief_title.pack(fill="x", pady=(0, 8))
+        self.choice = ttk.Combobox(left, state="readonly", width=12, style="Map.TCombobox",
+                                   font=(heading, -17, "bold"))
+        self.choice.pack(fill="x")
+        self.choice.bind("<<ComboboxSelected>>", self.select)
+        self.choice.bind("<Configure>", lambda e: self.choice.configure(font=(heading, -14 if e.width < 285 else -17, "bold")))
+        self.link_notice = ttk.Label(left, text="The match’s scenario is unavailable.",
+                                     style="Map.CardFill.TLabel", wraplength=195)
+        self.briefing_frame = ttk.Frame(left, style="CardFill.TFrame")
+        self.briefing_frame.pack(fill="both", expand=True)
+        self.location = ttk.Label(self.briefing_frame, style="Map.CardFill.TLabel")
+        self.location.pack(fill="x", pady=7)
+        self.location.bind("<Configure>", lambda e: self.location.configure(wraplength=max(120, e.width-6)))
+        tabs = ttk.Frame(self.briefing_frame, style="CardFill.TFrame", height=40)
+        tabs.pack(fill="x")
+        tabs.pack_propagate(False)
+        self.tabs = {}
+        for key in ("overview", "objectives"):
+            btn = ttk.Button(tabs, text=key.title(), style="Tab.MapTarget.TButton",
+                             command=lambda tab=key: self.show_tab(tab))
+            self.tabs[key] = btn
+            btn.pack(side="left", fill="both", expand=True, padx=1)
+        self.locator = ttk.Frame(self.briefing_frame, style="CardFill.TFrame")
+        self.locator.pack(side="bottom", fill="x")
+        body = ttk.Frame(self.briefing_frame, style="CardWell.TFrame", padding=4)
+        body.pack(fill="both", expand=True, pady=(2, 0))
+        self.briefing = tk.Text(body, width=8, height=1, wrap="word", background="#201F1D", foreground=INK,
+                                borderwidth=0, highlightthickness=0, font=("Segoe UI", -16), padx=8, pady=5,
+                                spacing3=4)
+        scroll = ttk.Scrollbar(body, orient="vertical", command=self.briefing.yview)
+        scroll.pack(side="right", fill="y")
+        self.briefing.configure(yscrollcommand=scroll.set)
+        self.briefing.pack(fill="both", expand=True)
+        self.edit_area = ttk.Frame(left, style="CardFill.TFrame")
+        self.build_marker_editor(self.edit_area)
+        self.editor = self.build_editor(self.edit_area)
+        self.hud_terrain = None
+        self.terrain_hud = ttk.Frame(left, style="CardWell.TFrame", padding=8)
+        self.rule_button = ttk.Button(self.terrain_hud, style="Map.TButton", command=self.close_rules)
+        self.rule_button.pack(fill="x")
+        self.terrain_rule_text = tk.Label(self.terrain_hud, background=panel.GLASS, foreground=INK,
+                                          justify="left", font=("Segoe UI", -14), anchor="w")
+        self.terrain_rule_text.pack(fill="x")
+        self.terrain_rule_text.bind("<Configure>", lambda e: self.terrain_rule_text.configure(wraplength=max(140, e.width-6)))
+
+    def show_tab(self, tab):
+        self.show_terrain_rules(None)
+        for key, btn in self.tabs.items():
+            btn.state(["selected" if key == tab else "!selected"])
+        self.briefing.configure(state="normal")
+        self.briefing.delete("1.0", "end")
+        self.briefing.insert("end", self.scenario[tab])
+        self.briefing.configure(state="disabled")
+        self.briefing.yview_moveto(0)
+
+    def build_locator(self):
+        for child in self.locator.winfo_children():
+            child.destroy()
+        self.locators.clear()
+        targets = locator_entries(self.scenario)
+        if not targets:
             return
+        ttk.Label(self.locator, text="OBJECTIVE LOCATOR", style="MapMeta.TLabel").pack(anchor="w", pady=(9, 3))
+        parent = panel.scroll_list(self.locator, height=176) if len(targets) > 4 else self.locator
+        for number, key, vp in targets:
+            token = self.scenario["cells"][key]["token"]
+            label = "Objective" if token == "objective" else "Special"
+            icon = self.app.photos.get(scenario_token_art, TOKENS[token][1], 27)
+            btn = ttk.Button(parent, text=f"  {label} {number}", image=icon, compound="left",
+                             style="MapTarget.TButton", command=lambda dest=key: self.locate(dest))
+            btn.pack(fill="x", pady=(3, 0), ipady=4)
+            readout = panel.badge(btn, "MapValue.TLabel")
+            btn.photo = icon
+            readout.configure(text=hex_label(key) if vp is None else f"{hex_label(key)}   {vp} VP")
+            btn.bind("<Configure>", lambda e, n=number, b=btn, name=label: b.configure(
+                text=f"  {name if e.width > 240 else name[:3]} {n}"))
+            self.locators[key] = btn
+
+    def locate(self, key):
+        self.show_terrain_rules(None)
+        self.filter = None
+        self.selected = key
+        self.draw()
+
+    def close_rules(self):
+        self.filter = None
+        self.draw()
+        self.show_terrain_rules(None)
+
+    def show_terrain_rules(self, terrain):
+        if terrain == self.hud_terrain:
+            return
+        self.hud_terrain = terrain
+        self.terrain_hud.pack_forget()
+        if not self.editing:
+            self.locator.pack_forget()
+        if terrain is None:
+            if not self.editing:
+                self.locator.pack(side="bottom", fill="x", before=self.briefing.master)
+            return
+        self.rule_button.configure(text=SPECIAL_TERRAIN[terrain][0]+"    ×")
+        self.terrain_rule_text.configure(text=SPECIAL_TERRAIN_RULES[terrain]+"\nCore Rules v1.2 · p. 39")
+        self.terrain_hud.pack(side="bottom", fill="x", pady=(6, 0),
+                              before=self.edit_area if self.editing else self.briefing_frame)
+
+    def build_footer(self):
+        self.footer = ttk.Frame(self.frame, style="Rail.TFrame", padding=(9, 7))
+        self.footer.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+        self.notice = None
+        self.hint = ttk.Label(self.footer, style="MapMeta.Rail.TLabel", anchor="center")
+        self.actions = ttk.Frame(self.footer, style="RailFill.TFrame", height=50)
+        self.actions.pack(fill="x")
+        self.actions.pack_propagate(False)
+
+        def key(text, command, style="MapAction.TButton"):
+            return ttk.Button(self.actions, text=text, command=command, style=style)
+
+        self.import_button = key("Import", self.import_scenario)
+        self.export_button = key("Export", self.export_scenario)
+        self.undo_button = key("Undo", lambda: self.apply_history(self.undo_cells, self.redo_cells))
+        self.redo_button = key("Redo", lambda: self.apply_history(self.redo_cells, self.undo_cells))
+        self.erase_button = key("Erase", self.toggle_erase)
+        self.update_history_buttons()
+        self.expand_button = key("Expand Map", self.toggle_expand)
+        self.edit_button = key("Edit Mode", self.start_edit, "Map.Card.Service.TButton")
+        self.save_button = key("Save", self.save_edit, "Map.Card.Service.TButton")
+        self.hazard = self.app.photos.get(hazard_mark)
+        for button in (self.edit_button, self.save_button):
+            button.configure(compound="left", image=self.hazard)
+        self.cancel_button = key("Cancel", self.cancel_edit)
+        self.delete_button = key("Delete", self.delete_edit, "Map.Danger.TButton")
+        self.instrument = ttk.Frame(self.actions, style="Recess.TFrame", padding=(8, 2))
+        self.instrument.pack(fill="both", expand=True, padx=6)
+        self.coords = ttk.Label(self.instrument, style="Well.TLabel", font=(SCORE_FAMILY, -22), foreground=AMBER)
+        self.coords.pack(side="left", padx=(1, 10))
+        self.readout = ttk.Label(self.instrument, style="Well.TLabel", compound="left", font=(families(self.frame)[0], -15))
+        self.readout.pack(fill="both", expand=True)
+        self.readout.bind("<Configure>", lambda e: self.readout.configure(wraplength=max(80, e.width-36),
+                                                                          font=("Segoe UI", -12 if e.width < 345 else -15)))
+        self.footer.bind("<Configure>", self.layout_footer)
+        self.layout_footer()
+
+    def layout_footer(self, _event=None):
+        compact = self.footer.winfo_width() < 1260
+        for button in self.actions.pack_slaves():
+            if button != self.instrument:
+                button.pack_forget()
         self.hint.pack_forget()
-        actions = self.footer.pack_slaves()
-        placement = {"before": actions[0]} if stacked else {}
-        self.hint.pack(side=side, fill="x", expand=not stacked, padx=(4, 6),
-                       pady=(0, 3) if stacked else 0, **placement)
+        left = [self.import_button, self.export_button]
+        right = [self.edit_button, self.expand_button]
+        if self.editing:
+            left.extend((self.undo_button, self.redo_button, self.erase_button))
+            right = [self.save_button, self.cancel_button]
+            if self.can_delete():
+                right.append(self.delete_button)
+        if self.editing or self.notice:
+            self.hint.pack(fill="x", before=self.actions, pady=(0, 4))
+        for side, buttons in (("left", left), ("right", right)):
+            for button in buttons:
+                button.configure(width=(6 if compact else 8) if self.editing else (11 if compact else 15))
+                button.pack(side=side, fill="y", padx=3, before=self.instrument)
 
     @property
     def cells(self):
@@ -177,32 +315,112 @@ class BattlefieldScreen:
     def view_palette(self):
         return self.app.battlefield_palettes.get(self.scenario["id"], self.scenario["palette"])
 
-    def build_terrain_hud(self, parent, style):
-        self.hud_terrain = None
-        self.terrain_hud = ttk.Frame(parent, style="Panel.TFrame", padding=(8, 6))
-        self.terrain_hud.grid(row=1, column=0, sticky="ew", pady=(8, 0))
-        self.terrain_hud.grid_remove()
-        ttk.Label(self.terrain_hud, text="SPECIAL TERRAIN RULES", style="Panel.FieldLabel.TLabel").pack(anchor="w")
-        self.terrain_rule_title = ttk.Label(self.terrain_hud, style="Panel.TLabel",
-                                            font=style.lookup("Rail.TLabel", "font"))
-        self.terrain_rule_title.pack(anchor="w", pady=(3, 2))
-        self.terrain_rule_text = ttk.Label(self.terrain_hud, style="Panel.TLabel", justify="left", width=1)
-        self.terrain_rule_text.pack(fill="x")
-        self.terrain_rule_text.bind("<Configure>", lambda event: self.terrain_rule_text.configure(wraplength=event.width))
-        ttk.Label(self.terrain_hud, text="Core Rules v1.2 · p. 39", style="PanelMuted.TLabel").pack(
-            anchor="w", pady=(4, 0),
-        )
+    def build_marker_editor(self, parent):
+        tabs = ttk.Frame(parent, style="CardFill.TFrame", height=42)
+        tabs.pack(fill="x", pady=(0, 6))
+        tabs.pack_propagate(False)
+        self.edit_tabs = {}
+        for tab in ("Markers", "Mission"):
+            btn = ttk.Button(tabs, text=tab, style="Tab.MapTarget.TButton",
+                             command=lambda name=tab: self.edit_tab(name))
+            btn.pack(side="left", expand=True, fill="both", padx=1)
+            self.edit_tabs[tab] = btn
+        self.markers = ttk.Frame(parent, style="CardFill.TFrame")
+        self.marker_help = ttk.Label(self.markers, style="Map.CardFill.TLabel", justify="left")
+        self.marker_help.pack(fill="x", pady=(4, 9))
+        self.marker_help.bind("<Configure>", lambda e: self.marker_help.configure(wraplength=max(140, e.width-4)))
+        self.marker_list = panel.scroll_list(self.markers)
+        self.marker_rows = {}
 
-    def show_terrain_rules(self, terrain):
-        if terrain == self.hud_terrain:
+    def edit_tab(self, name):
+        self.moving = None
+        self.show_terrain_rules(None)
+        for tab, button in self.edit_tabs.items():
+            button.state(["selected" if name == tab else "!selected"])
+        self.markers.pack_forget()
+        self.editor.pack_forget()
+        body = self.markers if name == "Markers" else self.editor
+        body.pack(fill="both", expand=True)
+        self.refresh_markers()
+
+    def refresh_markers(self):
+        keys = [key for token in NUMBERED_TOKENS for _, key, _ in objective_locations({"cells": self.cells}, token)]
+        if keys != list(self.marker_rows):
+            for child in self.marker_list.winfo_children():
+                child.destroy()
+            self.marker_rows.clear()
+            for key in keys:
+                row = ttk.Frame(self.marker_list, style="CardFill.TFrame", height=54)
+                row.pack(fill="x", pady=(0, 6))
+                row.pack_propagate(False)
+                move = ttk.Button(row, style="Move.MapTarget.TButton", compound="left",
+                                  command=lambda k=key: self.arm_marker(k))
+                move.bind("<Configure>", lambda e: panel.marker_caption(e.widget))
+                minus, plus = [ttk.Button(row, text=label, width=4, style="Step.MapKey.TButton",
+                                          command=lambda k=key, d=delta: self.adjust_vp(k, d))
+                               for label, delta in (("−", -1), ("+", 1))]
+                value = ttk.Label(row, width=5, anchor="center", justify="center", style="Marker.MapValue.TLabel")
+                for control in (plus, value, minus):
+                    control.pack(side="right", fill="y")
+                move.pack(fill="both", expand=True, padx=(0, 4))
+                self.marker_rows[key] = move, minus, value, plus
+        if not keys:
+            help_text = "Place an Objective or Special Objective token on the map to edit it here."
+        elif self.moving:
+            help_text = f"Moving {hex_label(self.moving)}. Tap an empty hex, or tap the marker again to cancel."
+        else:
+            help_text = "Tap a marker, then an empty hex to move it. Use − and + to set VP. Tap − at 0 to clear."
+        self.marker_help.configure(text=help_text)
+        self.brush_hint()
+        for key, (move, minus, value, _) in self.marker_rows.items():
+            cell = self.cells[key]
+            points = cell.get("objective_vp")
+            label = "Objective" if cell["token"] == "objective" else "Special"
+            icon = self.app.photos.get(scenario_token_art, TOKENS[cell["token"]][1], 23)
+            move.photo = icon
+            move.marker = label, cell["objective_number"], hex_label(key)
+            panel.marker_caption(move)
+            move.state(["selected" if self.moving == key else "!selected"])
+            value.configure(text=f"{points if points is not None else '—'}\nVP")
+            minus.state(["disabled" if points is None else "!disabled"])
+
+    def arm_marker(self, key):
+        cancel = self.moving == key
+        self.choose_brush(None)
+        self.show_terrain_rules(None)
+        self.selected = key
+        self.moving = None if cancel else key
+        self.refresh_markers()
+        self.canvas.focus_set()
+        self.draw()
+
+    def adjust_vp(self, key, delta):
+        self.finish_terrain_stroke()
+        self.moving = None
+        self.selected = key
+        before = deepcopy(self.cells)
+        cell = self.cells[key]
+        points = cell.get("objective_vp", 0) + delta
+        if points < 0:
+            cell.pop("objective_vp", None)
+        else:
+            cell["objective_vp"] = points
+        self.record_edit(before)
+        self.draw()
+
+    def place_marker(self, destination):
+        before = deepcopy(self.cells)
+        try:
+            move_objective(self.cells, self.moving, destination)
+        except ValueError as error:
+            self.marker_help.configure(text=str(error))
             return
-        self.hud_terrain = terrain
-        if terrain is None:
-            self.terrain_hud.grid_remove()
-            return
-        self.terrain_rule_title.configure(text=SPECIAL_TERRAIN[terrain][0])
-        self.terrain_rule_text.configure(text=SPECIAL_TERRAIN_RULES[terrain])
-        self.terrain_hud.grid()
+        self.moving = None
+        self.selected = destination
+        self.show_terrain_rules(None)
+        self.record_edit(before)
+        self.refresh_markers()
+        self.draw()
 
     def build_editor(self, parent):
         editor = ttk.Frame(parent, style="PanelFill.TFrame")
@@ -214,10 +432,10 @@ class BattlefieldScreen:
                 row=row, column=0, columnspan=2, sticky="w", pady=(4, 2),
             )
             if key in ("name", "location"):
-                field = ttk.Entry(editor, width=20)
+                field = ttk.Entry(editor, width=10, style="Map.TEntry")
                 field.grid(row=row + 1, column=0, columnspan=2, sticky="ew")
             else:
-                field = tk.Text(editor, width=20, height=3, wrap="word", undo=True, background=CELL,
+                field = tk.Text(editor, width=10, height=1, wrap="word", undo=True, background=CELL,
                                 foreground=INK, insertbackground=AMBER, borderwidth=0, highlightthickness=1,
                                 highlightbackground=BORDER, highlightcolor=FOCUS,
                                 font=("Segoe UI", 10), padx=6, pady=4)
@@ -233,27 +451,81 @@ class BattlefieldScreen:
         return editor
 
     def build_palette(self, parent):
-        self.palette = tk.Canvas(parent, width=140, height=1, background=PANEL, highlightthickness=0)
+        self.palette = tk.Canvas(parent, width=1, height=1, background=PANEL, highlightthickness=0)
         self.palette.pack(side="left", fill="both", expand=True)
         scrollbar = ttk.Scrollbar(parent, orient="vertical", command=self.palette.yview)
         self.palette.configure(yscrollcommand=lambda first, last: overflow_scrollbar(scrollbar, first, last))
         content = ttk.Frame(self.palette, style="PanelFill.TFrame")
         mount = self.palette.create_window(0, 0, window=content, anchor="nw")
+        content.columnconfigure(0, weight=1)
+        content.rowconfigure(2, weight=1, minsize=62)
+        content.rowconfigure(4, weight=2, minsize=92)
+        content.rowconfigure(6, weight=4, minsize=184)
+        strip = panel.heading(content, "02", "Terrain")
+        strip.grid(row=0, column=0, sticky="ew")
+        self.tools_label = ttk.Label(strip, style="SortieMeta.TLabel", text="MAP KEY")
+        self.tools_label.pack(side="right")
+        palette = ttk.Frame(content, style="PanelFill.TFrame")
+        palette.grid(row=1, column=0, sticky="ew", pady=4)
+        ttk.Label(palette, text="PALETTE", style="MapMeta.Panel.TLabel").pack(side="left", padx=5)
+        self.palette_choice = ttk.Combobox(palette, state="readonly", width=6, style="Map.TCombobox",
+                                           font=(families(parent)[0], -16), values=[name.title() for name in PALETTES])
+        self.palette_choice.pack(side="left", fill="x", expand=True)
+        self.palette_choice.bind("<<ComboboxSelected>>", self.choose_palette)
+        for i, (layer, title, entries) in enumerate((
+                ("terrain", "Terrain", TERRAIN), ("special_terrain", "Special Terrain", SPECIAL_TERRAIN),
+                ("token", "Tokens", TOKENS))):
+            if i:
+                strip = panel.heading(content, f"{i+2:02d}", title)
+                strip.grid(row=2*i+1, column=0, sticky="ew", pady=(4, 3))
+                if layer == "token":
+                    ttk.Label(strip, text="ON MAP", style="SortieMeta.TLabel").pack(side="right")
+            group = ttk.Frame(content, style="PanelFill.TFrame")
+            group.grid(row=2*i+2, column=0, sticky="nsew")
+            columns = 2 if i else 3
+            group.columnconfigure(tuple(range(columns)), weight=1, uniform="pad")
+            for j, (key, entry) in enumerate(entries.items()):
+                row, col = divmod(j, columns)
+                group.rowconfigure(row, weight=1, uniform="pads")
+                zone = ttk.Frame(group, style="PanelFill.TFrame", width=1, height=1)
+                zone.grid(row=row, column=col, sticky="nsew", padx=3, pady=3)
+                zone.pack_propagate(False)
+                pair = layer, key
+                button = ttk.Button(zone, compound="left" if i else "top",
+                                    style="MapKey.TButton", command=lambda brush=pair: self.choose_brush(brush))
+                button.title = label = entry[0] if i else entry
+                button.configure(text=label)
+                button.pack(fill="both", expand=True)
+                if layer == "token":
+                    self.counts[key] = panel.badge(button, "MapCount.TLabel")
+                self.brushes[pair] = button
+                button.bind("<FocusIn>", self.show_focused_brush)
+                button.bind("<MouseWheel>", self.scroll_palette)
 
         def resize(event):
-            self.palette.itemconfigure(mount, width=event.width)
-            # Use tighter spacing when the footer leaves less room for the brushes.
-            row_gap = 1 if event.height < 475 else 4
-            for display, _ in self.brushes.values():
-                display.master.pack_configure(pady=(0, row_gap))
+            height = max(event.height, content.winfo_reqheight())
+            self.palette.itemconfigure(mount, width=event.width, height=height)
+            self.palette.configure(scrollregion=(0, 0, event.width, height))
+            compact = event.width < 337 or event.height < 620
+            for (layer, key), button in self.brushes.items():
+                label = button.title
+                if layer == "terrain" and event.width < 247 and key == "ground":
+                    label = "Ground"
+                if layer != "terrain":
+                    renderer = scenario_token_art if layer == "token" else published_token_art
+                    entry = (TOKENS if layer == "token" else SPECIAL_TERRAIN)[key]
+                    button.photo = self.app.photos.get(renderer, entry[1], 20 if event.width < 245 else 28)
+                    button.configure(image=button.photo)
+                if layer == "special_terrain" and event.width < 245 and key == "impassable_terrain":
+                    label = "Impassable"
+                if layer != "terrain" and (compact or len(label) > 10):
+                    label = label.replace(" ", "\n", 1)
+                button.configure(text=label, style=("Small." if compact else "") +
+                                 ("Terrain." if layer == "terrain" else "")+"MapKey.TButton")
 
         self.palette.bind("<Configure>", resize)
-        content.bind("<Configure>", lambda _event: self.palette.configure(
-            width=content.winfo_reqwidth(), scrollregion=self.palette.bbox(mount),
-        ))
         self.palette.bind("<MouseWheel>", self.scroll_palette)
         content.bind("<MouseWheel>", self.scroll_palette)
-        return content
 
     def scroll_palette(self, event):
         self.palette.yview_scroll(-int(event.delta / 120), "units")
@@ -261,36 +533,16 @@ class BattlefieldScreen:
 
     def show_focused_brush(self, event):
         button = event.widget
-        top = button.winfo_y() + button.master.winfo_y()
-        height = self.palette.winfo_height()
-        view_top = self.palette.canvasy(0)
-        target = min(top, max(view_top, top + button.winfo_height() - height))
-        self.palette.yview_moveto(target / button.master.master.winfo_height())
-
-    def legend(self, parent, layer, key, label, photo):
-        row = ttk.Frame(parent, style="PanelFill.TFrame")
-        row.pack(fill="x")
-        row.columnconfigure(0, weight=1)
-        display = ttk.Label(row, text=label, image=photo, compound="left", style="Panel.TLabel")
-        display.photo = photo
-        display.grid(sticky="ew")
-        brush = (layer, key)
-        button = ttk.Button(row, text=label, image=photo, compound="left", style="Brush.Quiet.TButton",
-                            command=lambda: self.choose_brush(brush))
-        button.grid(row=0, column=0, sticky="ew")
-        button.grid_remove()
-        button.bind("<FocusIn>", self.show_focused_brush)
-        for widget in (row, display, button):
-            widget.bind("<MouseWheel>", self.scroll_palette)
-        self.brushes[brush] = (display, button)
+        top = button.winfo_rooty() - self.palette.winfo_rooty()
+        if top < 0 or top + button.winfo_height() > self.palette.winfo_height():
+            self.palette.yview_moveto(self.palette.canvasy(top) / self.palette.bbox("all")[3])
 
     def show_palette(self, palette_id):
         self.palette_choice.set(palette_id.title())
         for key, color in PALETTES[palette_id].items():
-            display, button = self.brushes["terrain", key]
-            display.photo = self.app.photos.get(terrain_swatch, color)
-            display.configure(image=display.photo)
-            button.configure(image=display.photo)
+            button = self.brushes["terrain", key]
+            button.photo = self.app.photos.get(terrain_swatch, color)
+            button.configure(image=button.photo)
 
     def choose_palette(self, _event):
         self.finish_terrain_stroke()
@@ -304,7 +556,7 @@ class BattlefieldScreen:
         positions = {scenario["id"]: index for index, (scenario, _) in enumerate(self.scenarios)}
         linked_id = self.app.match.scenario_id if self.app.match is not None else None
         if linked_id and linked_id not in positions:
-            self.link_notice.pack(before=self.edit_button, anchor="w", padx=3, pady=(0, 5))
+            self.link_notice.pack(before=self.choice, anchor="w", padx=3, pady=(0, 5))
         else:
             self.link_notice.pack_forget()
         self.choice.configure(values=[*labels, NEW_SCENARIO])
@@ -323,68 +575,101 @@ class BattlefieldScreen:
             self.start_edit()
             self.fields["name"].focus_set()
             return
-        self.scenario, self.revision = self.scenarios[index]
+        scenario, self.revision = self.scenarios[index]
+        self.scenario = with_objective_scores(scenario)
         self.app.battlefield_scenario = self.scenario["id"]
         self.show_palette(self.view_palette)
-        self.briefing.configure(state="normal")
-        self.briefing.delete("1.0", "end")
-        for heading, field in MISSION_FIELDS:
-            self.briefing.insert("end", heading.upper() + "\n", "heading")
-            text_style = "title" if field == "name" else ()
-            for line in self.scenario[field].split("\n"):
-                self.briefing.insert("end", line + "\n", text_style if line.strip() else "paragraph_gap")
-        self.briefing.configure(state="disabled")
-        self.briefing.yview_moveto(0)
-        self.hint.configure(text="Share scenarios as JSON files.")
+        self.location.configure(text=self.scenario["location"])
+        self.filter = None
+        self.build_locator()
+        self.show_tab("overview")
+        self.selected = next(iter(self.locators), HEX_KEYS[0])
         self.draw()
 
     def start_edit(self):
+        if self.expanded:
+            self.toggle_expand()
+        self.filter = None
+        self.show_terrain_rules(None)
         self.draft_cells = deepcopy(self.scenario["cells"])
         for key, widget in self.fields.items():
             if isinstance(widget, tk.Text):
                 widget.delete("1.0", "end")
-                widget.insert("1.0", self.scenario[key])
+                widget.insert("end", self.scenario[key])
                 widget.edit_reset()
             else:
                 widget.delete(0, "end")
                 widget.insert(0, self.scenario[key])
                 widget.xview_moveto(0)
         self.choice.state(["disabled"])
-        self.edit_button.pack_forget()
+        self.choice.pack_forget()
         self.briefing_frame.pack_forget()
-        self.editor.pack(fill="both", expand=True)
-        for display, button in self.brushes.values():
-            display.grid_remove()
-            button.grid()
+        self.edit_area.pack(fill="both", expand=True)
+        self.edit_tab("Markers" if self.scenario["id"] else "Mission")
         self.palette.yview_moveto(0)
-        for button in (self.undo_button, self.redo_button):
-            button.pack(side="left", before=self.hint, padx=(0, 6))
-        self.save_button.pack(side="right", before=self.hint)
-        self.cancel_button.pack(side="right", before=self.hint, padx=(0, 6))
-        if self.can_delete():
-            self.delete_button.pack(side="right", before=self.hint, padx=(0, 6))
         self.layout_footer()
         self.choose_brush(None)
         self.canvas.focus_set()
         self.draw()
 
-    def choose_brush(self, brush):
+    def toggle_erase(self):
         self.finish_terrain_stroke()
-        if self.brush is not None:
-            self.brushes[self.brush][1].configure(style="Brush.Quiet.TButton")
+        if self.moving:
+            self.moving = None
+            self.refresh_markers()
+        self.erasing = not self.erasing
+        self.erase_button.configure(style="Map.Card.Service.TButton" if self.erasing else "MapAction.TButton")
+        self.brush_hint()
+
+    def choose_brush(self, brush):
+        if not self.editing:
+            self.filter = None if self.filter == brush else brush
+            if self.filter:
+                layer, value = brush
+                found = next((k for k, c in self.cells.items() if c.get(layer) == value), None)
+                if found:
+                    self.selected = found
+                else:
+                    self.filter = None
+            terrain = brush[1] if brush[0] == "special_terrain" and (self.filter or not any(
+                c.get("special_terrain") == brush[1] for c in self.cells.values())) else None
+            self.show_terrain_rules(terrain)
+            self.draw()
+            return
+        self.finish_terrain_stroke()
+        if self.moving:
+            self.moving = None
+            self.refresh_markers()
+        if self.erasing:
+            self.toggle_erase()
         self.brush = brush
-        hint = "Choose a brush. Right-drag to reset terrain."
-        if brush is not None:
-            button = self.brushes[brush][1]
-            button.configure(style="Brush.Primary.TButton")
-            label = button.cget("text")
-            if brush[0] == "terrain":
-                hint = f"{label} brush  ·  Left-drag to paint  ·  Right-drag to reset"
-            elif brush[0] == "special_terrain":
-                hint = f"{label} brush  ·  Left-drag to paint  ·  Right-drag to erase"
-            else:
-                hint = f"{label} brush  ·  Left-click to place  ·  Right-click to remove token"
+        self.brush_hint()
+        self.refresh_keys()
+
+    def brush_hint(self):
+        layer = self.brush[0] if self.brush else "terrain"
+        if self.moving:
+            hint = f"Move {hex_label(self.moving)} to an empty hex. Press Esc to cancel."
+        elif self.erasing:
+            hint = "Tap to remove a token." if layer == "token" else "Drag to clear " + layer.replace("_", " ") + "."
+        elif self.brush is None:
+            hint = "Choose a brush. Right-drag to reset terrain."
+        else:
+            label = self.brushes[self.brush].title
+            hint = label + ("  ·  Tap to place  ·  Right-click to remove" if layer == "token"
+                            else "  ·  Drag to paint  ·  Right-drag to erase")
         self.hint.configure(text=hint)
+
+    def refresh_keys(self):
+        active = self.brush if self.editing else self.filter
+        self.tools_label.configure(text="BRUSHES" if self.editing else "HIGHLIGHT" if active else "MAP KEY")
+        for pair, button in self.brushes.items():
+            button.state(["selected" if active == pair else "!selected"])
+        counts = Counter(c.get("token") for c in self.cells.values())
+        for key, badge in self.counts.items():
+            badge.configure(text=f"{counts[key]:02d}")
+        for key, button in self.locators.items():
+            button.state(["selected" if key == self.selected else "!selected"])
 
     def mission_fields(self):
         return {key: widget.get("1.0", "end-1c") if isinstance(widget, tk.Text) else widget.get().strip()
@@ -407,21 +692,18 @@ class BattlefieldScreen:
 
     def end_edit(self, selected_id):
         self.choose_brush(None)
+        self.show_terrain_rules(None)
         self.stop_token_placement()
         self.draft_cells = None
         self.undo_cells.clear()
         self.redo_cells.clear()
         self.update_history_buttons()
         self.choice.state(["!disabled"])
-        self.editor.pack_forget()
-        self.edit_button.pack(anchor="w", padx=3)
+        self.edit_area.pack_forget()
+        self.choice.pack(fill="x")
+        self.locator.pack(side="bottom", fill="x", before=self.briefing.master)
         self.briefing_frame.pack(fill="both", expand=True)
-        for display, button in self.brushes.values():
-            button.grid_remove()
-            display.grid()
         self.palette.yview_moveto(0)
-        for button in (self.undo_button, self.redo_button, self.save_button, self.cancel_button, self.delete_button):
-            button.pack_forget()
         self.layout_footer()
         self.refresh_scenarios(selected_id)
         self.edit_button.focus_set()
@@ -431,6 +713,7 @@ class BattlefieldScreen:
         for label, key in MISSION_FIELDS:
             if not fields[key].strip():
                 messagebox.showerror("Scenario needs more information", f"Enter the {label.lower()}.", parent=self.frame)
+                self.edit_tab("Mission")
                 self.fields[key].focus_set()
                 return None
         scenario_id = self.scenario["id"] if self.revision else f"{LOCAL_SCENARIO_PREFIX}{uuid4().hex}"
@@ -447,6 +730,21 @@ class BattlefieldScreen:
             return
         self.app.battlefield_palettes.pop(scenario["id"], None)
         self.end_edit(scenario["id"])
+
+    def file_notice(self, message):
+        if self.notice:
+            self.footer.after_cancel(self.notice)
+        self.hint.configure(text=message)
+
+        def dismiss():
+            self.notice = None
+            if self.editing:
+                self.brush_hint()
+            else:
+                self.hint.pack_forget()
+
+        self.notice = self.footer.after(3500, dismiss)
+        self.layout_footer()
 
     def import_scenario(self):
         filename = filedialog.askopenfilename(title="Import scenario", parent=self.frame, filetypes=SCENARIO_FILE_TYPES)
@@ -470,7 +768,7 @@ class BattlefieldScreen:
             self.end_edit(scenario_id)
         else:
             self.refresh_scenarios(scenario_id)
-        self.hint.configure(text=f'Imported {scenario["name"]}.')
+        self.file_notice(f'Imported {scenario["name"]}.')
 
     def export_scenario(self):
         scenario = self.draft_scenario() if self.editing else dict(self.scenario, palette=self.palette_id)
@@ -487,7 +785,7 @@ class BattlefieldScreen:
         except (OSError, ValueError) as error:
             messagebox.showerror("Could not export scenario", str(error), parent=self.frame)
             return
-        self.hint.configure(text=f"Exported {Path(filename).name}.")
+        self.file_notice(f"Exported {Path(filename).name}.")
 
     def can_delete(self):
         return self.editing and self.revision > 0 and self.scenario["id"].startswith(LOCAL_SCENARIO_PREFIX)
@@ -509,6 +807,7 @@ class BattlefieldScreen:
         self.end_edit(None)
 
     def move(self, event):
+        self.filter = None
         step = -1 if event.keysym in ("Left", "Up") else 1
         row, column = map(int, self.selected.split("-"))
         if event.keysym in ("Up", "Down"):
@@ -517,7 +816,7 @@ class BattlefieldScreen:
             column = max(1, min(len(HEX_COLUMN_LENGTHS), column + step))
         row = max(1, min(HEX_COLUMN_LENGTHS[column - 1], row))
         self.selected = f"{row:02}-{column:02}"
-        self.draw()
+        self.draw(inspect_cell=True)
         return "break"
 
     def hex_at(self, x, y):
@@ -529,7 +828,7 @@ class BattlefieldScreen:
         return None
 
     def brush_change(self, clear):
-        if not clear:
+        if not clear and not self.erasing:
             return self.brush
         layer = self.brush[0] if self.brush else "terrain"
         return layer, "ground" if layer == "terrain" else None
@@ -552,11 +851,17 @@ class BattlefieldScreen:
             return
         self.canvas.focus_set()
         self.finish_terrain_stroke()
+        if self.moving:
+            key = self.hex_at(event.x, event.y)
+            if key:
+                self.place_marker(self.moving if clear else key)
+            return
         change = self.brush_change(clear)
         if self.editing and change is not None and change[0] != "token":
             self.terrain_stroke = TerrainStroke(clear, change, (event.x, event.y), deepcopy(self.draft_cells))
         key = self.hex_at(event.x, event.y)
         if key is not None:
+            self.filter = None
             self.selected = key
             self.paint_selected(clear=clear, part_of_stroke=self.terrain_stroke is not None)
 
@@ -580,7 +885,7 @@ class BattlefieldScreen:
             if self.paint_cell(key, stroke.change):
                 changed = True
         if changed or self.selected != previous_selection:
-            self.draw()
+            self.draw(inspect_cell=True)
 
     def end_terrain_stroke(self, event, *, clear):
         if self.terrain_stroke is not None and self.terrain_stroke.clear == clear:
@@ -594,6 +899,9 @@ class BattlefieldScreen:
             self.record_edit(before)
 
     def update_history_buttons(self):
+        if self.editing:
+            self.moving = None
+            self.refresh_markers()
         self.undo_button.state(["!disabled" if self.undo_cells else "disabled"])
         self.redo_button.state(["!disabled" if self.redo_cells else "disabled"])
 
@@ -610,9 +918,12 @@ class BattlefieldScreen:
             target.append(self.draft_cells)
             self.draft_cells = source.pop()
             self.update_history_buttons()
-            self.draw()
+            self.draw(inspect_cell=True)
 
     def paint_selected(self, *, clear=False, part_of_stroke=False):
+        if self.moving:
+            self.place_marker(self.moving if clear else self.selected)
+            return "break"
         change = self.brush_change(clear)
         placed_token = None
         if self.editing and change is not None:
@@ -627,10 +938,12 @@ class BattlefieldScreen:
                 if not part_of_stroke:
                     self.record_edit(before)
                 if changed and change[0] == "token":
-                    self.choose_brush(self.brush)
+                    if change[1] in NUMBERED_TOKENS:
+                        self.edit_tab("Markers")
+                    self.brush_hint()
                     self.stop_token_placement()
                     placed_token = change[1]
-        self.draw()
+        self.draw(inspect_cell=True)
         if placed_token is not None:
             self.placement_job = self.canvas.after_idle(self.animate_token_placement, self.selected, placed_token)
         return "break"
@@ -679,54 +992,28 @@ class BattlefieldScreen:
                                      fill=CELL, outline=BORDER, tags=tags)
         self.canvas.create_text(x, y, text=label, fill=AMBER, font=self.objective_font, tags=tags)
 
-    def draw(self, event=None):
+    def draw(self, event=None, *, inspect_cell=False):
         if event is not None and event.type == tk.EventType.Configure:
             self.finish_terrain_stroke()
         canvas = self.canvas
         canvas.delete("battlefield")
         width, height = canvas.winfo_width(), canvas.winfo_height()
-        line_height = self.map_font.metrics("linespace")
-        caption_height = max(26, self.side_name_font.metrics("linespace") + 4,
-                             self.side_meta_font.metrics("linespace") + 4)
-        detail_height = max(44, 2 * line_height + 4)
-        top, bottom = caption_height + 2, height - caption_height - detail_height - 6
-        map_height = bottom - top
-        if width < 60 or map_height < 60:
+        if width < 100 or height < 100:
             return
-        for side, y, direction in ((1, caption_height / 2, "NORTH"),
-                                   (0, bottom + caption_height / 2 + 4, "SOUTH")):
-            name = f"Player {side + 1}"
-            meta = f"/  {direction}"
-            badge = self.side_badges[side]
-            name_width = self.side_name_font.measure(name)
-            meta_width = self.side_meta_font.measure(meta)
-            x = (width - badge.width() - name_width - meta_width - 18) / 2
-            canvas.create_image(x, y, image=badge, anchor="w", tags="battlefield")
-            x += badge.width() + 6
-            canvas.create_text(x, y, text=name, fill=SIDES[side], font=self.side_name_font,
-                               anchor="w", tags="battlefield")
-            canvas.create_text(x + name_width + 12, y, text=meta, fill=SIDES[side], font=self.side_meta_font,
-                               anchor="w", tags="battlefield")
-        corner = min(30, width * .05, map_height * .05)
-        edge = FOCUS if canvas.focus_get() is canvas else "#657370"
-        left, right = 3, width - 4
-        canvas.create_polygon(
-            left+corner, top, right-corner, top, right, top, right, top+corner,
-            right, bottom-corner, right, bottom, right-corner, bottom,
-            left+corner, bottom, left, bottom, left, bottom-corner, left, top+corner, left, top,
-            smooth=True, splinesteps=24, fill="", outline=edge, width=1.5, tags="battlefield",
-        )
+        top, bottom = 25, height-25
+        map_height = bottom-top
         width_in_radii = 2 + 1.5 * (len(HEX_COLUMN_LENGTHS) - 1)
         height_in_radii = max(HEX_COLUMN_LENGTHS) * math.sqrt(3)
-        radius = max(1, .92 * min((width - 40) / width_in_radii, (map_height - 40) / height_in_radii))
+        radius = max(1, min((width - 84) / width_in_radii, map_height / height_in_radii))
         # The reference uses a 4px stroke on a hex with a 40px radius.
         divider_width = max(2, round(radius / 10))
         step = math.sqrt(3) * radius
         ox = (width - width_in_radii * radius) / 2 + radius
         oy = (top + bottom - height_in_radii * radius) / 2 + step / 2
+        panel.graduations(canvas, ox, oy, radius, step, HEX_COLUMN_LENGTHS, self.selected)
         vertices = ((radius, 0), (radius / 2, step / 2), (-radius / 2, step / 2),
                     (-radius, 0), (-radius / 2, -step / 2), (radius / 2, -step / 2))
-        icon_size = max(12, round(radius * 1.12 / 2) * 2)
+        icon_size = max(12, round(radius * 1.27 / 2) * 2)
         self.map_token_size = icon_size
         objective_size = -max(8, round(icon_size * .46))
         if self.objective_font.cget("size") != objective_size:
@@ -738,6 +1025,8 @@ class BattlefieldScreen:
         self.decal_photos = {key: self.app.photos.get(published_token_art, SPECIAL_TERRAIN[key][1], decal_size)
                              for key in decals}
         colors = PALETTES[self.palette_id]
+        if self.filter:
+            self.shade = self.app.photos.get(panel.shade, round(2*radius), round(step))
         for key, cell in self.cells.items():
             row, col = (int(part) for part in key.split("-"))
             x = ox + (col - 1) * 1.5 * radius
@@ -748,6 +1037,8 @@ class BattlefieldScreen:
             decal = self.decal_photos.get(cell.get("special_terrain"))
             if decal is not None:
                 canvas.create_image(x, y, image=decal, tags=(key, "hex-decal", "battlefield"))
+            if self.filter and cell.get(self.filter[0]) != self.filter[1]:
+                canvas.create_image(x, y, image=self.shade, tags=("shade", "battlefield"))
             selected = key == self.selected
             canvas.create_polygon(
                 points, fill="", outline=HEX_SELECTION if selected else HEX_DIVIDER, joinstyle="round",
@@ -760,25 +1051,22 @@ class BattlefieldScreen:
                 if cell["token"] in NUMBERED_TOKENS:
                     self.draw_objective_number(key, cell["objective_number"], x, y, icon_size)
         # Decals cover elevation fills. Grid lines, selection and gameplay tokens sit above them.
-        for layer in ("hex-decal", "hex-divider", "hex-selection", "hex-token", "hex-objective-number"):
+        for layer in ("hex-decal", "hex-divider", "hex-token", "hex-objective-number", "shade", "hex-selection"):
             canvas.tag_raise(layer)
         cell = self.cells[self.selected]
-        self.show_terrain_rules(cell.get("special_terrain"))
+        if inspect_cell:
+            self.show_terrain_rules(cell.get("special_terrain"))
         token = TOKENS[cell["token"]][0] if cell.get("token") else "No token"
         if cell.get("token") in NUMBERED_TOKENS:
             token += f" {cell['objective_number']}"
-        self.detail_photo = (self.app.photos.get(scenario_token_art, TOKENS[cell["token"]][1], 42)
+            if "objective_vp" in cell:
+                token += f" · {cell['objective_vp']} VP"
+        self.detail_photo = (self.app.photos.get(scenario_token_art, TOKENS[cell["token"]][1], 28)
                              if cell.get("token") else None)
-        details = [f"Hex {self.selected}", TERRAIN[cell["terrain"]]]
+        self.coords.configure(text=hex_label(self.selected))
+        details = [TERRAIN[cell["terrain"]]]
         if cell.get("special_terrain"):
             details.append(SPECIAL_TERRAIN[cell["special_terrain"]][0])
         details.append(token)
-        readout = "  ·  ".join(details)
-        icon_width = self.detail_photo.width() + 6 if self.detail_photo else 0
-        text_width = min(self.map_font.measure(readout), width - icon_width - 16)
-        start = (width - text_width - icon_width) / 2
-        readout_y = height - detail_height / 2
-        if self.detail_photo:
-            canvas.create_image(start, readout_y, image=self.detail_photo, anchor="w", tags="battlefield")
-        canvas.create_text(start + icon_width, readout_y, text=readout, fill=INK, font=self.map_font,
-                           width=text_width + 2, anchor="w", tags="battlefield")
+        self.readout.configure(text="  ·  ".join(details), image=self.detail_photo or "")
+        self.refresh_keys()

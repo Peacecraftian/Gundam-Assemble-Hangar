@@ -2,23 +2,61 @@
 import tkinter as tk
 from tkinter import ttk
 
-from .abilities import DirectDamage, RepairPlan, ability_options, ability_plan
+from .abilities import PRINTED, DirectDamage, RepairPlan, ability_options, ability_plan
 from .dialogs import Dialog, ask_emergency_escape
-from .match import ZEONG_HEAD
-from .theme import panel_heading
+from .match import MINE_CLUSTER, MINE_REMOVED, THRUSTERS, ZEONG_HEAD
+from .overlay import section
 from .touch_actions import AttackLineup, Stepper, TouchBody, touch_styles
 from .touch_scores import TouchLineup
 
 
+class ResponsePicker(TouchBody, Dialog):
+    pass
+
+
+def choose_response(app):
+    choices = app.match.response_units()
+    if len(choices) == 1:
+        return AbilityDialog(app, responder=choices[0])
+    if not choices:
+        return
+    picker = ResponsePicker(app.root, "After combat damage")
+    panel = picker.touch_body("After combat damage", height=340)
+    AbilityDialog.label(panel, "Attacking side first. Taking a defending Response passes any remaining attacking Responses.")
+
+    def choose(unit):
+        picker.cancel()
+        AbilityDialog(app, responder=unit)
+
+    for unit in choices:
+        text = f"{app.match.players[unit.player]} · {unit.label} · {PRINTED[unit.card.number].name}"
+        ttk.Button(panel, text=text, style="Card.Service.TButton",
+                   command=lambda u=unit: choose(u)).pack(fill="x", pady=3, ipady=5)
+    ttk.Button(picker.footer, text="Close", style="Overlay.TButton", command=picker.cancel).pack(side="right", ipady=5)
+    picker.show((800, 480))
+
+
 class AbilityDialog(TouchBody, Dialog):
-    def __init__(self, app):
+    def __init__(self, app, *, responder=None):
         super().__init__(app.root, "Unit Ability")
         touch_styles(app.root)
         self.app, self.revision = app, app.revision
-        self.actor = app.selected_unit()
+        self.actor = responder or app.selected_unit()
         panel = self.touch_body("Unit Ability", height=490)
-        panel_heading(panel, f"P{self.actor.player + 1}", self.actor.label).pack(fill="x", pady=(0, 8))
-        self.options = ability_options(self.actor)
+        self.header.set_player(self.actor.player, app.match.players[self.actor.player])
+        section(panel, 1, self.actor.label + (" · " + PRINTED[self.actor.card.number].name if responder else ""))
+        command = None if responder else app.match.activation_command(self.actor.id)
+        if command:
+            used = app.match.command_used(self.actor.id, command.name)
+            self.command_button = ttk.Button(panel, style="Card.Service.TButton",
+                text=command.name + " · Used this activation" if used else command.label,
+                command=lambda: self.play_command(command))
+            self.command_button.pack(fill="x", pady=(2, 8), ipady=6)
+            if used or self.actor.energy < command.energy:
+                self.command_button.state(["disabled"])
+        if self.actor.card.number == "DX01-U10" and (self.actor.id == app.match.active_id or app.match.mine_choices(self.actor.id)):
+            self.mine_controls(panel)
+        self.options = [PRINTED[self.actor.card.number]] if responder else ability_options(self.actor)
         self.name = tk.StringVar(self.window, self.options[0].name)
         self.amount = tk.StringVar(self.window, "1")
         self.near = tk.IntVar(self.window, -1)
@@ -36,6 +74,69 @@ class AbilityDialog(TouchBody, Dialog):
         self.rebuild()
         self.amount.trace_add("write", self.update_preview)
         self.show((980, 710))
+
+    def mine_controls(self, panel):
+        m, unit = self.app.match, self.actor
+        self.label(panel, f"Space Mines · {unit.mine_supply}/6 in supply · {unit.mines_deployed} deployed")
+        choices = m.mine_choices(unit.id)
+        for cmd, n, label in choices:
+            if cmd == MINE_REMOVED:
+                ttk.Button(panel, text=label, style="Overlay.TButton",
+                           command=lambda: self.play_mines(MINE_REMOVED, 1)).pack(anchor="w", ipady=4)
+        if unit.id != m.active_id:
+            return
+        for name, hint in ((MINE_CLUSTER, "1 Energy · Empty hexes in Range 3 and sight"),
+                           (THRUSTERS, "Move 1 toward or away from an allied mine in Range 3, then return mines here or adjacent")):
+            used = m.command_used(unit.id, name)
+            self.label(panel, f"{name} · " + ("Used this activation" if used else hint))
+            i = 0
+            for cmd, n, label in choices:
+                if cmd != name:
+                    continue
+                if i % 4 == 0:
+                    row = ttk.Frame(panel, style="PanelFill.TFrame")
+                    row.pack(fill="x")
+                ttk.Button(row, text=label, style="Card.Service.TButton",
+                           command=lambda c=cmd, count=n: self.play_mines(c, count)).pack(
+                               side="left", fill="x", expand=True, padx=3, ipady=4)
+                i += 1
+
+    def play_mines(self, name, count):
+        if self.app.revision != self.revision:
+            self.error("The match changed. Reopen Unit Ability.")
+            return
+        if self.app.edit(lambda m: m.use_mines(self.actor.id, name, count), self.window):
+            self.cancel()
+            self.app.announce(f"●  {name} · {self.app.match.unit(self.actor.id).mine_supply}/6 in supply")
+
+    def play_command(self, command):
+        if self.app.revision != self.revision:
+            self.error("The match changed. Reopen Unit Ability.")
+            return
+        if command.status:
+            targets = [u for u in self.app.match.units if u.operational and u.player != self.actor.player
+                       and command.status not in u.statuses]
+            if not targets:
+                self.error("No eligible enemy units.")
+                return
+            picker = Dialog(self.window, command.name)
+            self.label(picker.body, command.label)
+            for unit in targets:
+                ttk.Button(picker.body, text=unit.label, style="Overlay.TButton",
+                           command=lambda uid=unit.id: self.commit_command(command, uid, picker.window)
+                           ).pack(fill="x", pady=4, ipady=5)
+            ttk.Button(picker.footer, text="Cancel", command=picker.cancel, style="Overlay.TButton").pack(side="right")
+            picker.show((760, 540))
+            return
+        self.commit_command(command, None, self.window)
+
+    def commit_command(self, command, target, parent):
+        if self.app.revision != self.revision:
+            self.error("The match changed. Reopen Unit Ability.")
+            return
+        if self.app.edit(lambda m: m.use_command(self.actor.id, command.name, target), parent):
+            self.cancel()
+            self.app.announce(f"●  {command.name} · {command.effect}")
 
     @staticmethod
     def label(parent, text=""):
@@ -83,8 +184,6 @@ class AbilityDialog(TouchBody, Dialog):
         if self.plan.repair:
             # HP is already on the portraits. Leave room for the repair preview.
             self.targets.detail.pack_forget()
-            for button, (unit, _) in zip(self.targets.buttons, targets.values()):
-                button.configure(text=f"{button.cget('text')} · HP {unit.hp}/{unit.card.hp}")
         self.targets.pack(fill="x")
         self.targets.on_change = self.update_preview
         if self.plan.repair:

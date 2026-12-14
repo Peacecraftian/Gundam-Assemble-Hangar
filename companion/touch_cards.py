@@ -188,9 +188,14 @@ class TouchCardPreview(CardPreview):
         occupied = self.open_button.winfo_reqwidth() + self.controls.winfo_reqwidth() + 20
         title_width = max(1, min(220, width - occupied))
         self.header.columnconfigure(0, minsize=title_width + 6)
-        self.title.configure(text=fit_text(self.app.selected_unit().label, title_width, self.face))
+        unit = self.app.selected_unit()
+        active = self.app.match.active_id == unit.id
+        label = "ACTIVE · " + unit.label if active else unit.label
+        self.title.configure(text=fit_text(label, title_width, self.face), foreground=AMBER if active else INK)
 
     def refresh_ability(self):
+        repeat = self.app.match.repeat_weapon(self.app.selected_id)
+        self.attack_button.configure(text='Repeat' if repeat else 'Attack')
         self.ability_button.state(['disabled'] if self.app.match.pending_attack else ['!disabled'])
 
     def ability_damage(self):

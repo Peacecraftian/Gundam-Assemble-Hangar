@@ -26,7 +26,7 @@ import java.text.Normalizer;
 import java.util.*;
 
 public final class TacticsActivity extends Activity {
-    private static final class Card {
+    static final class Card {
         final String number, name, search;
         Card(String number, String name) {
             this.number = number;
@@ -35,6 +35,8 @@ public final class TacticsActivity extends Activity {
         }
     }
 
+    private DeckDesk deck;
+    private final ArrayList<Card> library = new ArrayList<>();
     private final ArrayList<Card> catalog = new ArrayList<>();
     private final ArrayList<Card> matches = new ArrayList<>();
     private final android.util.LruCache<String, Bitmap> thumbnails =
@@ -87,7 +89,13 @@ public final class TacticsActivity extends Activity {
         page.addView(ConsoleSkin.header(this,3,getIntent().getBooleanExtra("match",false),tab->{
             setResult(RESULT_OK,new Intent().putExtra("tab",tab));finish();
         }));
+        if (getIntent().getBooleanExtra("match",false)) {
+            deck=new DeckDesk(this);
+            if (!deck.available()) {deck.close();deck=null;}
+        }
         LinearLayout bar = new LinearLayout(this);
+        bar.setBackground(ConsoleSkin.plate(this,0xff384143,ConsoleSkin.PANEL,ConsoleSkin.EDGE));
+        bar.setPadding(dp(12),dp(3),dp(6),dp(3));
         bar.setGravity(Gravity.CENTER_VERTICAL);
         page.addView(bar);
         TextView title = new TextView(this);
@@ -98,6 +106,11 @@ public final class TacticsActivity extends Activity {
         bar.addView(title);
         search = new EditText(this);
         search.setHint("Search by name or card number");
+        search.setSaveEnabled(false);
+        search.setBackground(ConsoleSkin.plate(this,0xff101516,ConsoleSkin.WELL,ConsoleSkin.EDGE));
+        search.setPadding(dp(12),0,dp(10),0);
+        search.setTextColor(ConsoleSkin.INK);
+        search.setHintTextColor(0xffb8bfba);
         search.setSingleLine(true);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -108,7 +121,8 @@ public final class TacticsActivity extends Activity {
         count = new TextView(this);
         count.setPadding(dp(4),dp(2),0,dp(6));
         count.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        page.addView(count);
+        if (deck==null) page.addView(count);
+        else bar.addView(count);
         grid = new GridView(this);
         grid.setNumColumns(GridView.AUTO_FIT);
         grid.setColumnWidth(dp(154));
@@ -116,12 +130,22 @@ public final class TacticsActivity extends Activity {
         grid.setVerticalSpacing(dp(8));
         grid.setHorizontalSpacing(dp(8));
         LinearLayout desk=new LinearLayout(this);page.addView(desk,new LinearLayout.LayoutParams(-1,0,1));
+        desk.setPadding(0,dp(6),0,0);
         addRail(desk,0);
+        if(deck!=null) deck.left(desk);
         center=new FrameLayout(this);desk.addView(center,new LinearLayout.LayoutParams(0,-1,1));
+        if(deck!=null){
+            center.setBackground(CardPanel.smoothSurround(this));
+            center.setPadding(dp(10),dp(10),dp(10),dp(10));
+            grid.setColumnWidth(dp(126));
+            grid.setBackground(CardPanel.well(this));
+            deck.right(desk);
+        }
         center.addView(grid,-1,-1);
         addRail(desk,1);
+        populate();
         grid.setAdapter(adapter);
-        grid.setOnItemClickListener((p,v,pos,id) -> showCard(matches.get(pos)));
+        grid.setOnItemClickListener((p,v,pos,id) -> inspect(matches.get(pos)));
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
             public void onTextChanged(CharSequence s,int start,int before,int count) { filter(); }
@@ -130,31 +154,55 @@ public final class TacticsActivity extends Activity {
         search.setOnEditorActionListener((v,action,event) -> {
             if (action != EditorInfo.IME_ACTION_SEARCH) return false;
             hideKeyboard();
-            if (!matches.isEmpty()) showCard(matches.get(0));
+            if (!matches.isEmpty()) inspect(matches.get(0));
             return true;
         });
         if(state!=null) for(int side=0;side<2;side++){
             final int lane=side; rails[lane].post(()->rails[lane].scrollTo(0,state.getInt("rail"+lane)));
         }
-        search.setText(state == null ? "" : state.getString("query",""));
-        if (state != null) {
+        search.setText(state == null || deck!=null ? "" : state.getString("query",""));
+        if (deck!=null) {
+            deck.update("");
+            if(!library.isEmpty()) draw(library.get(0),0);
+        } else if (state != null) {
             grid.setSelection(state.getInt("position"));
             for(Card c:catalog) if(c.number.equals(state.getString("drawn"))) draw(c,0);
             for (Card c : catalog) if (c.number.equals(state.getString("card"))) showCard(c);
         }
     }
+    private void inspect(Card card) {
+        if (deck==null) showCard(card);
+        else draw(card,0);
+    }
+
+    String previewNumber() { return drawn == null ? "" : drawn.number; }
+
+    Card find(String number) {
+        for (Card card:catalog) if(card.number.equals(number)) return card;
+        return null;
+    }
+
+    void resetLibrary() {
+        returnCard();
+        populate();
+        search.setText("");
+        hideKeyboard();
+        for (ScrollView rail:rails) rail.scrollTo(0,0);
+        deck.update("");
+    }
+
     private void filter() {
         returnCard();
         String query = normalize(search.getText().toString());
         matches.clear();
-        for (Card c : catalog) if (c.search.contains(query)) matches.add(c);
+        for (Card c : library) if (c.search.contains(query)) matches.add(c);
         adapter.notifyDataSetChanged();
         grid.setSelection(0);
         clear.setEnabled(search.length()>0);
-        count.setText(matches.isEmpty() ? "No cards match this search" :
+        count.setText(matches.isEmpty() ? (deck==null ? "No cards match this search" : "No results") :
                 matches.size() + (matches.size()==1 ? " card" : " cards"));
     }
-    private Bitmap thumbnail(Card c) {
+    Bitmap thumbnail(Card c) {
         Bitmap b=thumbnails.get(c.number);
         if(b==null){b=decode(c,4);thumbnails.put(c.number,b);}
         return b;
@@ -164,10 +212,22 @@ public final class TacticsActivity extends Activity {
         rail.setClipToPadding(false);rail.setPadding(dp(9),dp(8),dp(9),dp(8));
         int width=getResources().getConfiguration().screenWidthDp>=1000?124:86;
         desk.addView(rail,dp(width),-1);
+    }
+    private void populate() {
+        library.clear();
+        for (Card c:catalog) if(deck==null || deck.includes(c.number)) library.add(c);
+        for (int side=0;side<2;side++) {
+            rails[side].removeAllViews();
+            fillRail(side);
+        }
+    }
+    private void fillRail(int side) {
+        ScrollView rail=rails[side];
+        int width=getResources().getConfiguration().screenWidthDp>=1000?124:86;
         LinearLayout fan=new LinearLayout(this);fan.setOrientation(LinearLayout.VERTICAL);
         fan.setClipChildren(false);rail.addView(fan);
-        for(int i=side;i<catalog.size();i+=2){
-            Card c=catalog.get(i);
+        for(int i=side;i<library.size();i+=2){
+            Card c=library.get(i);
             ImageButton tile=new ImageButton(this);tile.setPadding(0,0,0,0);tile.setBackgroundColor(0);
             tile.setImageBitmap(thumbnail(c));tile.setScaleType(ImageView.ScaleType.FIT_CENTER);
             tile.setRotation(side==0?-9:9);tile.setContentDescription("Draw "+c.name+" · "+c.number);
@@ -177,15 +237,20 @@ public final class TacticsActivity extends Activity {
             fan.addView(tile,slot);
         }
     }
-    private void draw(Card c,int side){
+    void draw(Card c,int side){
         hideKeyboard();returnCard();drawn=c;grid.setVisibility(View.GONE);
         preview=new LinearLayout(this);preview.setOrientation(LinearLayout.VERTICAL);
+        if (deck!=null) {
+            preview.setBackground(CardPanel.well(this));
+            preview.setPadding(dp(8),dp(8),dp(8),dp(8));
+            deck.update(c.number);
+        }
         ImageView image=new ImageView(this);image.setImageBitmap(decode(c,1));
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setContentDescription(c.name+" drawn card");
         image.setOnClickListener(v->showCard(c));
         preview.addView(image,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout tools=new LinearLayout(this);tools.setGravity(Gravity.CENTER);
-        tools.addView(button("Return to fan",this::returnCard));
+        tools.addView(button(deck==null ? "Return to fan" : "Library",this::returnCard));
         tools.addView(button("View card",()->showCard(c)));
         preview.addView(tools);center.addView(preview,-1,-1);
         image.setTranslationX(side*center.getWidth()*.4f);image.setRotation(side*8);image.setScaleX(.8f);image.setScaleY(.8f);
@@ -194,8 +259,17 @@ public final class TacticsActivity extends Activity {
     private void returnCard(){
         if(preview==null)return;
         center.removeView(preview);preview=null;drawn=null;grid.setVisibility(View.VISIBLE);
+        if(deck!=null)deck.update("");
     }
-    @Override public void onBackPressed(){if(drawn!=null)returnCard();else super.onBackPressed();}
+    @Override public void onBackPressed(){
+        if(deck!=null && deck.hideHand()) return;
+        if(drawn!=null)returnCard();else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy(){
+        if(deck!=null) deck.close();
+        super.onDestroy();
+    }
     private void hideKeyboard() {
         ((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE))
                 .hideSoftInputFromWindow(search.getWindowToken(),0);
@@ -298,6 +372,7 @@ public final class TacticsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         for(int i=0;i<rails.length;i++)state.putInt("rail"+i,rails[i].getScrollY());
+        if(deck!=null)return;
         if(drawn!=null)state.putString("drawn",drawn.number);
         state.putString("query",search.getText().toString());
         state.putInt("position",grid.getFirstVisiblePosition());

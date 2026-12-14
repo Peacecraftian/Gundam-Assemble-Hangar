@@ -37,24 +37,42 @@ el('disarm').hidden = !disarmed;
 function accuracy() { return el('accuracy').valueAsNumber; }
 function hit(n) { return n >= threshold || (n !== 1 && n + accuracy() >= 4); }
 function validAccuracy() { return Number.isInteger(accuracy()) && Math.abs(accuracy()) <= 99; }
+function locked() { return Boolean(saved?.extra_roll) || (disarmed && !pendingDisarm); }
+function guardButtons() {
+    document.querySelectorAll('[data-guard]').forEach(b => b.remove());
+    for (const [id, label] of saved?.guard_choices || []) {
+        const button = document.createElement('button');
+        button.dataset.guard = id;
+        button.textContent = label;
+        button.onclick = () => {
+            if (busy || locked() || !values) return;
+            busy = true;
+            sync();
+            RollHost.guard(id, JSON.stringify(values));
+        };
+        el('disarm').before(button);
+    }
+}
 function sync() {
     const count = el('pool').valueAsNumber;
     el('roll').textContent = 'Roll ' + count + ' D10s';
     el('roll').disabled = busy || (attack && values !== null) || !Number.isInteger(count)
         || count < (attack ? 0 : 1) || count > 60 || !validAccuracy();
-    el('reroll').disabled = busy || !selected.size || (disarmed && !pendingDisarm) || !validAccuracy();
+    el('reroll').disabled = busy || !selected.size || locked() || !validAccuracy();
+    document.querySelectorAll('[data-guard]').forEach(b => b.disabled = busy || locked() || !values);
     const reflexes = el('reflexes');
     reflexes.hidden = !values || !(saved?.offer_reflexes || saved?.reflexes_used);
     reflexes.textContent = saved?.reflexes_used ? 'Newtype Reflexes · Used' : 'Newtype Reflexes · 1 Energy';
     reflexes.disabled = busy || !saved?.offer_reflexes || selected.size !== 2 || !validAccuracy()
-        || (disarmed && !pendingDisarm);
+        || locked();
     el('upgrades').hidden = busy || !Object.keys(saved?.destroy_choices || {}).length;
     el('disarm').disabled = busy || !values || !pendingDisarm || !validAccuracy()
         || (!el('upgrades').hidden && !destroy);
     el('pool').disabled = busy;
-    el('accuracy').disabled = busy || (disarmed && !pendingDisarm);
+    el('accuracy').disabled = busy || locked();
 }
 function results() {
+    guardButtons();
     const facesEl = el('faces');
     facesEl.replaceChildren();
     values.forEach((n,i) => {
@@ -63,7 +81,7 @@ function results() {
         btn.textContent = n + mark;
         btn.setAttribute('aria-label','Die '+(i+1)+': '+n+mark);
         btn.setAttribute('aria-pressed',selected.has(i));
-        btn.disabled = busy || (disarmed && !pendingDisarm);
+        btn.disabled = busy || locked();
         btn.onclick = () => {
             if (busy) return;
             if (selected.has(i)) selected.delete(i); else selected.add(i);
@@ -74,7 +92,8 @@ function results() {
     result.textContent = attack ? values.filter(hit).length+(saved?.targets ? ' base hits · ' : ' hits · ')+(disarmed ? 0 : values.filter(n=>n>=threshold).length)
         +' critical'+(pendingDisarm ? ' · Disarm pending' : '') : (values.length>12 ? 'Results · '+values.length+' dice' : 'Results · '+values.join(' · '));
     upgradeOptions();
-    if (saved?.effect_note) result.textContent += ' · ' + saved.effect_note;
+    if (saved?.extra_pending) result.textContent += ' · Resolve damage locks the roll and rolls 2 extra dice';
+    else if (saved?.effect_note) result.textContent += ' · ' + saved.effect_note;
     if (saved?.offer_reflexes && (!disarmed || pendingDisarm))
         result.textContent += ' · Select two dice to set to critical';
     sync();
@@ -159,6 +178,7 @@ function start(indices, fresh, mandatory=false) {
 function rollSaved(mandatory,json) {
     Object.assign(saved, JSON.parse(json));
     if (mandatory) pendingDisarm=false;
+    if (saved.extra_roll) selected.clear();
     busy=false;
     results();
 }

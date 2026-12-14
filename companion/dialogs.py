@@ -2,10 +2,12 @@ import tkinter as tk
 from dataclasses import dataclass
 from math import ceil, cos, radians, sin
 from time import monotonic
-from tkinter import font, messagebox, ttk
+from tkinter import font, ttk
+
+from . import overlay
 
 from .artwork import (
-    decal_art, fitted_card, launch_mark, objective_art, status_art, sortie_art, sortie_card, sortie_portrait, token_art,
+    decal_art, fitted_card, hazard_mark, objective_art, sortie_art, sortie_card, sortie_portrait, token_art,
     upgrade_art,
 )
 from .attack_overlay import AttackOverlay
@@ -20,10 +22,11 @@ from .scenarios import NO_SCENARIO, scenario_choices
 from .theme import (
     FooterButton,
     AMBER, BACKGROUND, BORDER, CELL, ENERGY_SEGMENTS, ENERGY_YELLOW, INK, MATCH_CONSOLE, MISSION_SORTIE, MUTED,
-    PANEL, SIDES, app_cursor, drag_pose, draw_segments, families, leave_fullscreen, nameplate, panel_heading,
+    PANEL, SIDES, app_cursor, drag_pose, draw_phase_led, draw_segments, families, leave_fullscreen, nameplate, panel_heading,
     registration,
 )
 from .workspace import Workspace
+from .card_panel import WELL
 from .unit_picker import UnitPicker
 from .window_placement import monitor_bounds
 
@@ -79,7 +82,7 @@ def overflow_scrollbar(scrollbar, first, last):
 
 
 class Dialog:
-    def __init__(self, parent, title):
+    def __init__(self, parent, title, *, overlay_header=True):
         self.launcher = parent.focus_get()
         self.previous_grab = parent.grab_current()
         self.window = tk.Toplevel(parent)
@@ -91,6 +94,14 @@ class Dialog:
         self.window.bind("<Escape>", self.escape)
         self.window.protocol("WM_DELETE_WINDOW", self.cancel)
         self.window.bind("<Destroy>", self.restore_focus)
+        self.shade = None
+        self.header = None
+        if overlay_header:
+            self.window.overrideredirect(True)
+            self.window.configure(highlightthickness=2, highlightbackground=BORDER, highlightcolor=BORDER)
+            self.header = overlay.Header(self.window, title, self.cancel)
+            self.header.pack(fill="x", padx=7, pady=(7, 0))
+            self.window.bind("<Alt-F4>", self.escape)
         self.body = self.workspace.layer(self.window)
         self.body.pack(fill="both", expand=True, padx=18, pady=(14, 8))
         self.footer = ttk.Frame(self.window, style="Rail.TFrame", padding=(8, 5))
@@ -102,24 +113,27 @@ class Dialog:
         nameplate(self.window, active, actions).pack(fill="x", padx=12, pady=(8, 0), before=self.body)
 
     def buttons(self, text, command):
-        button = FooterButton(self.footer, text=text, command=command, style="Primary.TButton")
-        button.pack(side="right")
-        FooterButton(self.footer, text="Cancel", style="Quiet.TButton", command=self.cancel).pack(side="right", padx=(0, 8))
+        button = overlay.action(self.footer, text, command, primary=True)
+        overlay.action(self.footer, "Cancel", self.cancel)
         return button
 
     def cancel(self):
         self.window.destroy()
 
     def escape(self, _event):
-        if not leave_fullscreen(self.window):
+        if self.header or not leave_fullscreen(self.window):
             self.cancel()
         return "break"
 
     def restore_focus(self, event):
         if event.widget is not self.window:
             return
+        if self.shade is not None and self.shade.winfo_exists():
+            self.shade.destroy()
         if self.previous_grab is not None and self.previous_grab.winfo_exists():
             self.previous_grab.grab_set()
+            if self.previous_grab.winfo_viewable():
+                self.previous_grab.focus_force()
         if self.launcher is not None and self.launcher.winfo_exists():
             self.launcher.focus_set()
 
@@ -140,17 +154,72 @@ class Dialog:
         x = max(left, min(x, right - width))
         y = max(top, min(y, bottom - height - 70))
         window.geometry(f"{width}x{height}+{x}+{y}")
+        if self.header and parent.winfo_viewable():
+            self.shade = tk.Toplevel(parent, background="#030707", takefocus=False)
+            self.shade.withdraw()
+            self.shade.overrideredirect(True)
+            self.shade.transient(parent)
+            self.shade.attributes("-alpha", .57)
+            self.shade.geometry(f"{parent.winfo_width()}x{parent.winfo_height()}+{parent.winfo_rootx()}+{parent.winfo_rooty()}")
+            self.shade.deiconify()
         window.deiconify()
+        window.lift()
         window.grab_set()
+        if self.header and parent.winfo_viewable():
+            window.focus_force()
         (self.initial_focus or window).focus_set()
 
     def error(self, message):
         messagebox.showerror("Check The Entry", message, parent=self.window)
 
 
+class Messages:
+    """Modal prompts keep the same yes/no/cancel results as Tk message boxes."""
+    @staticmethod
+    def prompt(title, message, parent, actions):
+        dialog = Dialog(parent.winfo_toplevel(), title)
+        result = None
+
+        def choose(value):
+            nonlocal result
+            result = value
+            dialog.cancel()
+
+        well = ttk.Frame(dialog.body, style="Panel.TFrame", padding=20)
+        well.pack(fill="both", expand=True)
+        ttk.Label(well, text=message, style="OverlayHeading.TLabel", wraplength=480).pack(anchor="w")
+        for text, value, kind in actions:
+            dialog.initial_focus = overlay.action(dialog.footer, text, lambda v=value: choose(v),
+                                                  primary=kind == "commit", danger=kind == "danger")
+        dialog.show((570, 0))
+        dialog.window.wait_window()
+        return result
+
+    def showerror(self, title, message, *, parent):
+        self.prompt(title, message, parent, [("Close", True, "quiet")])
+
+    showwarning = showerror
+
+    def askyesno(self, title, message, *, parent, **options):
+        verb = "Delete" if title.startswith("Delete") else "Replace Match"
+        return bool(self.prompt(title, message, parent, [(verb, True, "danger"), ("Cancel", False, "quiet")]))
+
+    def askokcancel(self, title, message, *, parent, **options):
+        return bool(self.prompt(title, message, parent, [("Discard", True, "danger"), ("Cancel", False, "quiet")]))
+
+    def askyesnocancel(self, title, message, *, parent):
+        return self.prompt(title, message, parent, [
+            ("Save Unit", True, "commit"), ("Discard", False, "danger"), ("Cancel", None, "quiet"),
+        ])
+
+
+messagebox = Messages()
+
+
 def ask_emergency_escape(parent, app, unit):
     """Return the chosen form, False to accept defeat, or None to resume editing."""
     dialog = Dialog(parent, "Emergency Escape")
+    dialog.header.set_player(unit.player, app.match.players[unit.player])
     result = None
 
     def choose(value):
@@ -159,18 +228,17 @@ def ask_emergency_escape(parent, app, unit):
         dialog.cancel()
 
     head = app.unit_forms[ZEONG_HEAD]
-    dialog.workspace.caption(dialog.body, f"{app.match.players[unit.player]} · {unit.label}").pack(anchor="w")
+    dialog.workspace.caption(dialog.body, unit.label).pack(anchor="w")
     for line in (
         f"Spend 1 Energy ({unit.energy} → {unit.energy - 1}) to become {head.name} at {head.hp} HP?",
         "Keep your Timeline position, upgrades and statuses. No VP awarded.",
         f"Decline to return Zeong to Reserve, advance 2 spaces and award {unit.card.vp} VP.",
     ):
         ttk.Label(dialog.body, text=line, wraplength=580).pack(anchor="w", pady=(8, 0))
-    for text, value, style in (("Spend 1 Energy", head, "Primary"), ("Accept Defeat", False, "Quiet"),
-                               ("Cancel", None, "Quiet")):
-        ttk.Button(dialog.footer, text=text, style=style + ".TButton",
-                   command=lambda v=value: choose(v)).pack(side="right", expand=True, fill="x", padx=4, ipady=11)
-    dialog.show((610, 230))
+    overlay.action(dialog.footer, "Spend 1 Energy", lambda: choose(head), primary=True)
+    overlay.action(dialog.footer, "Accept Defeat", lambda: choose(False), danger=True)
+    overlay.action(dialog.footer, "Cancel", dialog.cancel)
+    dialog.show((670, 320))
     dialog.window.wait_window()
     return result
 
@@ -280,11 +348,10 @@ class SquadRoster(ttk.Frame):
         self.side, self.remove = side, remove
         self.bind_drag = bind_drag
         self.photos, self.row_photos = photos, []
-        header = ttk.Frame(self, style=f"HangarFill{side}.TFrame", padding=(7, 4))
+        from .touch_sortie import SquadPlate
+        self.plate = header = SquadPlate(self, side)
         header.pack(fill="x")
-        ttk.Frame(header, width=3, style=f"SideMark{side}.TFrame").pack(side="left", fill="y", padx=(0, 4))
-        self.count = ttk.Label(header, style=f"SideMeta{side}.TLabel")
-        self.count.pack(side="right")
+        self.count = ttk.Label(header, style=f"SortieCount{side}.TLabel")
         heading, _ = families(self)
         self.name = ttk.Entry(header, textvariable=player, style=f"TouchSortie.Name{side}.TEntry", width=9,
                               font=(heading, -19, "bold"))
@@ -297,11 +364,14 @@ class SquadRoster(ttk.Frame):
                 self.name.selection_range(0, "end")
 
         edit_box = ttk.Frame(header, style=f"HangarFill{side}.TFrame", width=44, height=44)
-        edit_box.pack(side="right", padx=4)
+        edit_box.pack(side="right", padx=(6, 15), pady=header.INSET)
+        self.count.pack(side="right")
         edit_box.pack_propagate(False)
-        ttk.Button(edit_box, text="✎", style=f"TouchSortie.Edit{side}.Icon.TButton", command=edit_name).pack(fill="both", expand=True)
-        ttk.Label(header, text=f"PLAYER {side + 1}", style=f"SideMeta{side}.TLabel").pack(side="right", padx=(3, 0))
-        self.name.pack(side="left", fill="x", expand=True)
+        self.edit_button = ttk.Button(edit_box, text=f"Edit Player {side + 1} name", image=header.edit_icon,
+                                      compound="none", style=f"TouchSortie.Edit{side}.Icon.TButton", command=edit_name)
+        self.edit_button.pack(fill="both", expand=True)
+        header.editor = self.name
+        self.name.pack(side="left", fill="both", expand=True, padx=(86, 4), pady=header.INSET)
         if on_name is not None:
             self.name.bind("<ButtonRelease-1>", lambda _event: edit_name())
         viewport = ttk.Frame(self, style="Well.TFrame")
@@ -402,7 +472,7 @@ class SquadRoster(ttk.Frame):
         for row in self.rows.winfo_children():
             row.destroy()
         count = len(cards)
-        self.count.configure(text=f"{count} {'UNIT' if count == 1 else 'UNITS'}")
+        self.count.configure(text=f"{count:02d} {'UNIT' if count == 1 else 'UNITS'}")
         self.remove_keys.clear()
         self.row_photos.clear()
         self.unit_rows.clear()
@@ -414,7 +484,7 @@ class SquadRoster(ttk.Frame):
             row = ttk.Frame(self.rows, style="Well.TFrame", padding=(8, 7))
             row.pack(fill="x")
             self.unit_rows.append(row)
-            badge = ttk.Label(row, text=f"{index + 1:02d}", style=f"Slot{self.side}.TLabel")
+            badge = ttk.Label(row, text=f"{index + 1:02d}", style=f"SortieSlot{self.side}.TLabel")
             badge.pack(side="left", padx=(0, 6))
             key_box = ttk.Frame(row, style="Well.TFrame", width=44, height=48)
             key_box.pack(side="right", padx=(6, 0))
@@ -425,7 +495,7 @@ class SquadRoster(ttk.Frame):
             self.remove_keys.append(key)
             portrait = ttk.Label(row, style="Well.TLabel")
             if self.photos is not None:
-                photo = self.photos.get(sortie_portrait, card.image, (54, 38))
+                photo = self.photos.get(sortie_portrait, card.image, (70, 46))
                 self.row_photos.append(photo)
                 if photo is not None:
                     portrait.configure(image=photo)
@@ -452,12 +522,12 @@ class SquadDragPress:
 
 
 class SetupScreen:
-    PORTRAIT_SIZE = (60, 42)
+    PORTRAIT_SIZE = (74, 48)
     DRAG_PORTRAIT_SIZE = (34, 23)
     GHOST_SIZE = (206, 58)
 
     def __init__(self, parent, app):
-        from .touch_sortie import setup_sortie_styles
+        from .touch_sortie import Counter, section, setup_sortie_styles
         setup_sortie_styles(app.root)
         self.name_keyboard = None
         self.app = app
@@ -468,6 +538,7 @@ class SetupScreen:
         self.rosters = [[], []]
         self.roster_views = []
         self.add_buttons = []
+        self.portrait_size = self.PORTRAIT_SIZE
         self.catalog_photos = {}
         self.catalog_rows = ()
         self.roster_preview = None
@@ -478,31 +549,40 @@ class SetupScreen:
         self.drag_job = None
         self.drag_ghost = None
 
-        self.heading = app.workspace.caption(self.body, MISSION_SORTIE)
-        self.heading.pack(anchor="w")
-        self.hint = app.workspace.caption(self.body, "Drag catalog cards to add. Reorder squad cards or drop them outside their list to remove.", "Muted.TLabel")
-        self.hint.pack(anchor="w", pady=(2, 8))
+        self.intro = app.workspace.layer(self.body, height=72)
+        self.intro.pack(fill="x")
+        self.intro.pack_propagate(False)
+        self.heading = app.workspace.caption(self.intro, MISSION_SORTIE)
+        self.heading.pack(side="left", padx=(4, 22))
+        self.hint = app.workspace.caption(self.intro, "Drag cards into a squad, drag to reorder or drop outside to remove.", "SortieHint.TLabel")
+        self.hint.pack(side="left")
         self.body.bind("<Configure>", self.layout_height, add="+")
         chooser = app.workspace.layer(self.body)
         chooser.pack(fill="both", expand=True)
-        for column, weight in enumerate((29, 34, 37)):
+        for column, weight in enumerate((27, 38, 35)):
             chooser.columnconfigure(column, weight=weight, uniform="assembly")
         chooser.rowconfigure(0, weight=1)
 
         catalog = ttk.Frame(chooser, style="Panel.TFrame", padding=8)
         catalog.grid(row=0, column=0, sticky="nsew")
-        catalog_decal = app.photos.get(decal_art, "sortie-chevrons", SORTIE_DECAL_COLORS[0])
-        panel_heading(catalog, "01", "Unit Catalog", spacious=True, decal=catalog_decal).pack(fill="x")
+        rail = section(catalog, "01", "Unit Catalog")
+        rail.pack(fill="x")
+        self.result_count = ttk.Label(rail, style="SortieMeta.TLabel")
+        self.result_count.pack(side="right")
         self.search = tk.StringVar(master=self.body)
-        ttk.Label(catalog, text="SEARCH UNIT CARDS", style="Panel.FieldLabel.TLabel").pack(anchor="w", pady=(9, 3))
-        self.initial_focus = ttk.Entry(catalog, textvariable=self.search, width=12, style="TouchSortie.Sortie.TEntry", font=(families(parent)[0], -18))
-        self.initial_focus.pack(fill="x", pady=(0, 7))
+        field = ttk.Frame(catalog, style="Well.TFrame")
+        field.pack(fill="x", pady=(8, 7))
+        ttk.Label(field, text="⌕", font=("Segoe UI Symbol", -25), style="Well.TLabel").pack(side="left", padx=6)
+        ttk.Button(field, text="×", style="Clear.TouchSortie.Icon.TButton",
+                   command=lambda: self.search.set("")).pack(side="right", fill="y")
+        self.initial_focus = ttk.Entry(field, textvariable=self.search, width=12, style="TouchSortie.Sortie.TEntry", font=(families(parent)[0], -18))
+        self.initial_focus.pack(side="left", fill="x", expand=True)
         touch_keyboard(self.initial_focus, "Search Unit Catalog", live=True)
         catalog_table, self.cards = table(catalog, (
             ("name", "UNIT", 67, True), ("number", "CARD ID", 73, False),
             ("hp", "HP", 43, False), ("vp", "VP", 29, False),
         ), height=8, style="TouchSortie.Catalog.Treeview", portraits=True, on_scroll=self.queue_portraits)
-        self.cards.column("#0", width=72, minwidth=72)
+        self.cards.column("#0", width=84, minwidth=84)
         self.cards.column("number", width=100, minwidth=100)
         self.cards.bind("<Configure>", self.layout_catalog, add="+")
         for child in catalog_table.winfo_children():
@@ -518,46 +598,49 @@ class SetupScreen:
         self.bind_drag_source(self.cards)
         self.body.bind("<Destroy>", self.dispose, add="+")
         self.cards.tag_configure("alternate", background=PANEL)
-        self.result_count = ttk.Label(catalog, style="PanelMuted.TLabel")
-        self.result_count.pack(side="bottom", anchor="w", pady=(4, 0))
         catalog_table.pack(fill="both", expand=True)
 
-        inspection = ttk.Frame(chooser, style="Panel.TFrame", padding=8)
-        inspection.grid(row=0, column=1, sticky="nsew", padx=8)
-        inspection_decal = app.photos.get(decal_art, "sortie-chevrons")
-        panel_heading(inspection, "02", "Card Inspection", spacious=True, decal=inspection_decal).pack(fill="x")
-        self.card_title = ttk.Label(inspection, style="Preview.TLabel", wraplength=210)
-        self.card_title.pack(anchor="w", pady=(8, 1))
-        self.card_meta = ttk.Label(inspection, style="PanelMuted.TLabel", wraplength=210)
+        inspection = ttk.Frame(chooser, style="CardPlate.TFrame", padding=(13, 11, 13, 13))
+        inspection.grid(row=0, column=1, sticky="nsew", padx=11)
+        section(inspection, "02", "Card Inspection", warm=True).pack(fill="x")
+        identity = ttk.Frame(inspection, style="CardFill.TFrame")
+        identity.pack(fill="x", padx=4, pady=(6, 4))
+        self.card_id = ttk.Label(identity, style="SortieTag.TLabel")
+        self.card_id.pack(side="right", padx=(6, 0))
+        self.card_title = ttk.Label(identity, style="SortieTitle.TLabel", width=1)
+        self.card_title.pack(fill="x")
+        self.card_meta = ttk.Label(identity, style="SortieSubtitle.TLabel", wraplength=210)
         self.card_meta.pack(anchor="w")
-        stats = ttk.Frame(inspection, style="PanelFill.TFrame")
+        stats = ttk.Frame(inspection, style="CardTrack.TFrame", padding=5)
         stats.pack(side="bottom", fill="x", pady=(8, 0))
         stats.columnconfigure((0, 1, 2), weight=1, uniform="printed")
         self.card_stats = []
-        for column, label in enumerate(("PRINTED HP", "VP VALUE", "START ROUND")):
-            tile = ttk.Frame(stats, style="Stat.TFrame", padding=(6, 4))
-            tile.grid(row=0, column=column, sticky="nsew", padx=(0, 4 if column < 2 else 0))
-            ttk.Label(tile, text=label, style="WellMeta.TLabel", compound="left",
-                      image=self.hp_photo if column == 0 else "").pack(anchor="w")
-            reading = ttk.Label(tile, style="Stat.TLabel")
-            reading.pack(anchor="w")
-            self.card_stats.append(reading)
+        for column, (label, symbol, color) in enumerate((
+                ("PRINTED HP", "♥", "#FF6494"), ("VP VALUE", "⚑", AMBER), ("START ROUND", "◷", SIDES[0]))):
+            counter = Counter(stats, label, symbol, color)
+            counter.grid(row=0, column=column, sticky="nsew", padx=3)
+            self.card_stats.append(counter)
         self.mount = CardMount(inspection, app, sortie=True, on_open=lambda card: show_card(app, card, sortie=True),
                                width=145, height=100)
+        self.mount.configure(style="CardWell.TFrame", padding=5)
+        self.mount.canvas.configure(background=WELL)
         self.mount.pack(fill="both", expand=True, pady=(5, 0))
-        def wrap_inspection(event):
-            for label in (self.card_title, self.card_meta):
-                label.configure(wraplength=max(120, event.width - 20))
 
-        inspection.bind("<Configure>", wrap_inspection)
+        def wrap_inspection(event):
+            self.card_title.configure(wraplength=max(120, event.width))
+            self.card_meta.configure(wraplength=max(120, event.width))
+
+        self.card_title.bind("<Configure>", wrap_inspection)
 
         squads = ttk.Frame(chooser, style="Panel.TFrame", padding=8)
         squads.grid(row=0, column=2, sticky="nsew")
         self.place_squad_warning(chooser, squads)
         squads.columnconfigure(0, weight=1)
         squads.rowconfigure((2, 3), weight=1, uniform="squads")
-        panel_heading(squads, "03", "Squad Assembly", tag="2 PLAYERS", spacious=True).grid(row=0, sticky="ew")
-        options = ttk.Frame(squads, style="PanelFill.TFrame")
+        self.squad_rail = rail = section(squads, "03", "Squad Assembly")
+        rail.grid(row=0, sticky="ew")
+        ttk.Label(rail, text="2 PLAYERS", style="SortieMeta.TLabel").pack(side="right")
+        self.options = options = ttk.Frame(squads, style="PanelFill.TFrame")
         options.grid(row=1, sticky="ew", pady=(9, 8))
         options.columnconfigure(0, weight=1)
         ttk.Label(options, text="SCENARIO (OPTIONAL)", style="Panel.FieldLabel.TLabel").grid(row=0, column=0, sticky="w")
@@ -569,14 +652,14 @@ class SetupScreen:
         self.scenario.grid(row=1, column=0, sticky="nsew", padx=(0, 8), pady=(3, 0))
         stepper = ttk.Frame(options, style="Well.TFrame")
         stepper.grid(row=1, column=1, sticky="nsew", pady=(3, 0))
-        self.phase_down = ttk.Button(stepper, text="−", style="TouchSortie.Icon.TButton", width=2, command=lambda: self.step_phases(-1))
+        self.phase_down = ttk.Button(stepper, text="−", style="TouchSortie.Icon.TButton", width=3, command=lambda: self.step_phases(-1))
         self.phase_down.pack(side="left", fill="y")
         self.phase_entry = ttk.Entry(stepper, textvariable=self.phases, width=4, justify="center", style="TouchSortie.Step.TEntry", font=(families(parent)[1], -18))
         self.phase_entry.pack(side="left", fill="y")
         touch_keyboard(self.phase_entry, "Match Phases", numeric=True)
         self.phase_entry.bind("<Up>", lambda _event: self.step_phases(1))
         self.phase_entry.bind("<Down>", lambda _event: self.step_phases(-1))
-        ttk.Button(stepper, text="+", style="TouchSortie.Icon.TButton", width=2, command=lambda: self.step_phases(1)).pack(
+        ttk.Button(stepper, text="+", style="TouchSortie.Icon.TButton", width=3, command=lambda: self.step_phases(1)).pack(
             side="left", fill="y",
         )
         actions = ttk.Frame(squads, style="PanelFill.TFrame")
@@ -591,14 +674,18 @@ class SetupScreen:
             )
             roster.grid(row=side + 2, sticky="nsew", pady=(0, 7))
             self.roster_views.append(roster)
-            add = ttk.Button(actions, text=f"+  Add To Player {side + 1}", style=f"TouchSortie.Side{side}.TButton",
+            add = ttk.Button(actions, text=f"+  Add To Player {side + 1}", style="Sortie.Card.Compact.TButton",
                              command=lambda side=side: self.add_card(side))
             add.grid(row=0, column=side, sticky="ew", padx=(0, 6 if side == 0 else 0))
             self.add_buttons.append(add)
 
+        self.ready_lamp = tk.Canvas(self.footer, width=32, height=28, highlightthickness=0, background="#2D3537")
+        self.ready_lamp.pack(side="left", padx=(2, 7))
         self.readiness = ttk.Label(self.footer, style="Attention.TLabel", width=1)
         self.readiness.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        self.start_button = ttk.Button(self.footer, text="Start Match", style="TouchSortie.Primary.TButton", command=self.start)
+        self.hazard = app.photos.get(hazard_mark)
+        self.start_button = ttk.Button(self.footer, text="Start Match", style="Sortie.Card.Service.TButton",
+                                       image=self.hazard, compound="left", command=self.start)
         self.start_button.pack(side="right")
         ttk.Button(self.footer, text="Cancel", style="TouchSortie.Quiet.TButton", command=app.cancel_setup).pack(
             side="right", padx=(0, 8),
@@ -614,12 +701,34 @@ class SetupScreen:
     def layout_height(self, _event=None):
         # Keep a complete touch-sized squad row visible on a 768px desktop.
         # Navigation already names this page, so its oversized caption can yield.
-        if self.app.root.winfo_height() < 800:
+        height = self.app.root.winfo_height()
+        short = height < 660
+        self.intro.configure(height=1 if short else (27 if height < 800 else 88))
+        self.squad_rail.configure(padding=(8, 4 if short else 6))
+        self.options.grid_configure(pady=1 if short else (9, 8))
+        self.footer.configure(padding=(8, 1 if short else 5))
+        compact = short or self.app.root.winfo_width() < 1200
+        for roster, add in zip(self.roster_views, self.add_buttons):
+            roster.plate.configure(height=roster.plate.COMPACT_HEIGHT if short else 60)
+            roster.grid_configure(pady=(0, 3 if short else 7))
+            add.configure(style="Small.Sortie.Card.Compact.TButton" if compact else "Sortie.Card.Compact.TButton")
+        if height < 800:
             self.heading.pack_forget()
         elif not self.heading.winfo_manager():
-            self.heading.pack(anchor="w", before=self.hint)
+            self.heading.pack(side="left", padx=(4, 22), before=self.hint)
 
     def layout_catalog(self, event):
+        size = (40, 30) if event.width < 310 else self.PORTRAIT_SIZE
+        if self.portrait_size != size:
+            self.portrait_size = size
+            width = size[0] + 10
+            self.cards.column("#0", width=width, minwidth=width)
+            self.cards.configure(style=("Small." if size != self.PORTRAIT_SIZE else "") + "TouchSortie.Catalog.Treeview")
+            self.catalog_photos.clear()
+            for number in self.catalog_rows:
+                self.cards.item(number, image="")
+            self.update_count()
+            self.queue_portraits()
         columns = ("name", "number") if event.width < 480 else ("name", "number", "hp", "vp")
         if tuple(self.cards.cget("displaycolumns")) != columns:
             self.cards.configure(displaycolumns=columns)
@@ -636,15 +745,14 @@ class SetupScreen:
         photo = self.warning_photo
         if photo is None:
             return
-        warning = self.body.create_image(0, 0, image=photo, state="hidden")
+        warning = self.intro.create_image(0, 0, image=photo, state="hidden")
 
         def position(_event):
             height = chooser.winfo_y()
             width = squads.winfo_width()
-            x = chooser.winfo_x() + squads.winfo_x() + width / 2
-            self.body.coords(warning, x, height / 2)
+            self.intro.coords(warning, chooser.winfo_width() - photo.width() / 2 - 10, height / 2)
             fits = width >= photo.width() + 16 and height >= photo.height() + 12
-            self.body.itemconfigure(warning, state="normal" if fits else "hidden")
+            self.intro.itemconfigure(warning, state="normal" if fits else "hidden")
 
         for widget in (chooser, squads):
             widget.bind("<Configure>", position, add="+")
@@ -663,7 +771,7 @@ class SetupScreen:
                        key=lambda card: (card.name.casefold(), card.number))
         for index, card in enumerate(cards):
             if card.number not in self.catalog_photos:
-                photo = self.app.photos.get(sortie_portrait, card.image, self.PORTRAIT_SIZE, load=False)
+                photo = self.app.photos.get(sortie_portrait, card.image, self.portrait_size, load=False)
                 if photo is not None:
                     self.catalog_photos[card.number] = photo
             self.cards.insert("", "end", iid=card.number, image=self.catalog_photos.get(card.number, ""),
@@ -671,11 +779,16 @@ class SetupScreen:
                               tags=("alternate",) if index % 2 else ())
         matches = self.cards.get_children()
         self.catalog_rows = matches
-        self.result_count.configure(text=f"{len(matches)} of {len(self.app.catalog)} cards" if matches else "No cards match the search.")
+        self.update_count()
         if selection and selection[0] in matches:
             self.cards.selection_set(selection[0])
         self.inspect()
         self.queue_portraits()
+
+    def update_count(self):
+        count = len(self.catalog_rows)
+        unit = " CARDS" if self.portrait_size == self.PORTRAIT_SIZE else ""
+        self.result_count.configure(text=f"{count} / {len(self.app.catalog)}{unit}" if count else "0 MATCHES")
 
     def queue_portraits(self, _event=None):
         if self.portrait_job is None and self.catalog_rows and self.cards.winfo_ismapped():
@@ -690,7 +803,7 @@ class SetupScreen:
         # Leave room for painting and input between batches of card image decodes.
         for number in missing[:2]:
             filename = self.app.catalog[number].image
-            photo = self.app.photos.get(sortie_portrait, filename, self.PORTRAIT_SIZE)
+            photo = self.app.photos.get(sortie_portrait, filename, self.portrait_size)
             self.catalog_photos[number] = photo if photo is not None else ""
             self.cards.item(number, image=self.catalog_photos[number])
         if len(missing) > 2:
@@ -717,13 +830,14 @@ class SetupScreen:
         card = self.app.catalog.get(number)
         self.mount.select(card)
         self.card_title.configure(text=card.name if card else "No card selected")
-        meta = f"{card.title} · {card.number}" if card else ""
+        self.card_id.configure(text=card.number if card else "—")
+        meta = card.title if card else ""
         if card and card.mass_produced:
             meta += " · Mass Produced"
         self.card_meta.configure(text=meta)
-        values = (card.hp, card.vp, f"{card.timeline:02d}") if card else ("—", "—", "—")
+        values = (card.hp, card.vp, card.timeline) if card else (None, None, None)
         for reading, value in zip(self.card_stats, values):
-            reading.configure(text=value)
+            reading.set(value)
         for side, button in enumerate(self.add_buttons):
             can_add = card is not None and card.can_add_to(self.rosters[side])
             button.configure(text=(f"In Player {side + 1} Squad" if card and not can_add
@@ -972,7 +1086,9 @@ class SetupScreen:
             message = "Enter both player names."
         elif not message and not all(self.rosters):
             message = "Add at least one published card to each squad."
-        self.readiness.configure(text=message or "●  Ready to start", style="Attention.TLabel" if message else "Saved.TLabel")
+        self.ready_lamp.delete("all")
+        draw_phase_led(self.ready_lamp, 16, 14, not message)
+        self.readiness.configure(text=message or "Ready to start", style="Attention.TLabel" if message else "Saved.TLabel")
         self.start_button.state(["disabled"] if message else ["!disabled"])
         self.phase_down.state(["disabled"] if phase_count == 1 else ["!disabled"])
         self.phase_entry.state(["invalid"] if phase_count is None else ["!invalid"])
@@ -1000,7 +1116,7 @@ class SetupScreen:
 
 class UnitDialog(Dialog):
     def __init__(self, app, unit):
-        super().__init__(app.root, "Service Bay")
+        super().__init__(app.root, "Service Bay", overlay_header=False)
         self.add_nameplate("Service Bay", {MATCH_CONSOLE: self.cancel})
         self.app, self.unit = app, unit
         match = app.match
@@ -1020,86 +1136,20 @@ class UnitDialog(Dialog):
         self.fields = {}
         self.inputs = []
 
-        heading = self.workspace.layer(self.body)
-        heading.pack(fill="x", pady=(0, 6))
-        self.workspace.caption(heading, "Service Bay").pack(side="left")
-        self.launch_photo = app.photos.get(launch_mark)
-        self.deploy_button = ttk.Button(
-            heading, text="Deploy", image=self.launch_photo, compound="left", width=11,
-            style="Service.TButton", command=lambda: self.deployment.set("Deployed"),
-        )
-        self.deploy_button.pack(side="right")
-        self.inputs.append(self.deploy_button)
+        from . import bay_panel
+        bay_panel.setup_bay_styles(app.root)
+        self.body.pack_configure(pady=(3, 5), padx=14)
+        self.build_header()
         tray = self.workspace.layer(self.body)
         tray.pack(fill="both", expand=True)
-        tray.columnconfigure(0, weight=4)
-        tray.columnconfigure(1, weight=7)
+        tray.columnconfigure(0, weight=35, uniform="bay")
+        tray.columnconfigure(1, weight=65, uniform="bay")
         tray.rowconfigure(0, weight=1)
-
-        card_panel = ttk.Frame(tray, style="Panel.TFrame", padding=7)
-        card_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
-        panel_heading(card_panel, "01", "Unit Inspection").pack(fill="x")
-        ttk.Label(card_panel, text=unit.card.name, style="Preview.TLabel", wraplength=230).pack(
-            anchor="w", pady=(5, 1),
-        )
-        ttk.Label(card_panel, text=f"{match.players[unit.player]} · Player {unit.player + 1} / Slot {unit.slot:02d}",
-                  style="PanelMuted.TLabel", wraplength=230).pack(anchor="w")
-        ttk.Label(card_panel, text=f"{unit.card.title} · {unit.card.number}", style="PanelMuted.TLabel",
-                  wraplength=230).pack(anchor="w", pady=(0, 5))
-        def view_card(card=unit.card):
-            show_card(app, card, parent=self.window, unit_id=unit.id)
-
-        mount = CardMount(card_panel, app, on_open=view_card, width=190, height=150)
-        mount.select(unit.card)
-        mount.pack(fill="both", expand=True)
-        ttk.Button(card_panel, text="View Card", style="Compact.TButton", command=view_card).pack(anchor="e", pady=(4, 0))
-
-        housing = self.workspace.layer(tray)
-        housing.grid(row=0, column=1, sticky="nsew")
-        form = self.workspace.layer(housing, width=410, height=395)
-        scroll = ttk.Scrollbar(housing, orient="vertical", command=form.yview)
-        scroll.pack(side="right", fill="y")
-        form.pack(side="left", fill="both", expand=True)
-        details = self.workspace.layer(form)
-        form_window = form.create_window(0, 0, anchor="nw", window=details)
-        form.bind("<Configure>", lambda event: form.itemconfigure(form_window, width=event.width), add="+")
-        details.bind("<Configure>", lambda _event: form.configure(scrollregion=form.bbox(form_window)), add="+")
-
-        def form_scrolled(first, last):
-            scroll.set(first, last)
-            self.workspace.align(form)
-
-        form.configure(yscrollcommand=form_scrolled)
-
-        wide = app.root.winfo_screenwidth() / float(app.root.tk.call("tk", "scaling")) >= 960
-        details.columnconfigure(0, weight=1)
-        if wide:
-            details.columnconfigure(1, weight=1)
-        state = ttk.Frame(details, style="Panel.TFrame", padding=6)
-        state.grid(row=0, column=0, sticky="nsew", padx=(0, 5 if wide else 0), pady=(0, 5))
-        self.state_fields(state)
-        tokens = ttk.Frame(details, style="Panel.TFrame", padding=6)
-        tokens.grid(row=0 if wide else 1, column=1 if wide else 0, sticky="nsew", pady=(0, 5))
-        self.upgrade_fields(tokens)
-        timeline = ttk.Frame(details, style="Panel.TFrame", padding=6)
-        timeline.grid(row=1 if wide else 2, column=0, columnspan=2 if wide else 1, sticky="ew")
-        panel_heading(timeline, "04", "Timeline Token").pack(fill="x")
-        fields = ttk.Frame(timeline, style="PanelFill.TFrame")
-        fields.pack(fill="x", pady=(3, 0))
-        fields.columnconfigure(1, weight=1)
-        self.number(fields, 0, "Scheduled Phase", self.phase, 1, max(match.phases + 1, unit.phase + 1))
-        self.number(fields, 1, "Scheduled Round", self.round, 1, ROUNDS)
-        self.ranks = ttk.Combobox(fields, textvariable=self.rank, width=11, state="readonly")
-        field(fields, 2, "Stack Position", self.ranks)
-        notes = ttk.Entry(fields, textvariable=self.note, width=15)
-        field(fields, 3, "Token Notes", notes)
-        touch_keyboard(notes, "Unit Token Notes")
-        self.inputs.extend((self.ranks, notes))
-        self.phase.trace_add("write", self.update_ranks)
-        self.round.trace_add("write", self.update_ranks)
-        self.update_ranks()
-
-        self.status = ttk.Label(self.footer, text="Read-only · Match complete" if self.read_only else "●  Unit state loaded",
+        self.inspection(tray)
+        self.edit_panel(tray)
+        self.draft_lamp = bay_panel.lamp(self.footer, "#2D3537")
+        self.draft_lamp.pack(side="left", padx=(6, 8))
+        self.status = ttk.Label(self.footer, text="Read-only · Match complete" if self.read_only else "Unit state loaded",
                                 style="RailMeta.TLabel", wraplength=345)
         self.status.pack(side="left", fill="x", expand=True)
         self.variables = [self.hp, self.energy, self.deployment, self.phase, self.round, self.rank, self.note,
@@ -1112,8 +1162,128 @@ class UnitDialog(Dialog):
                 widget.state(["disabled"])
             FooterButton(self.footer, text="Close", style="Quiet.TButton", command=self.window.destroy).pack(side="right")
         else:
-            self.buttons("Save Unit", self.save)
-            self.initial_focus = self.fields["HP"]
+            self.save_mark = self.app.photos.get(hazard_mark)
+            self.buttons("Save Unit", self.save).configure(style="Bay.Card.Service.TButton",
+                                                          image=self.save_mark, compound="left")
+
+        width, height = app.root.winfo_screenwidth(), app.root.winfo_screenheight()
+        self.show((min(1600, width - 40), min(900, height - 80)))
+
+    def build_header(self):
+        from .bay_panel import lamp
+
+        heading = self.workspace.layer(self.body)
+        heading.pack(fill="x", pady=(0, 3))
+        self.workspace.caption(heading, "Service Bay", "BayTitle.TLabel").pack(side="left")
+        if not self.read_only:
+            self.deploy_button = ttk.Button(heading, style="Bay.TButton", width=19,
+                                           command=lambda: self.deployment.set(
+                                               "Reserve" if self.deployment.get() == "Deployed" else "Deployed"))
+            self.deploy_button.pack(side="right", fill="y", padx=(12, 0), pady=6)
+            self.inputs.append(self.deploy_button)
+        indicator = ttk.Frame(heading, style="Recess.TFrame", padding=(12, 6))
+        indicator.pack(side="right")
+        light = lamp(indicator, CELL)
+        light.pack(side="left")
+        caption = ttk.Label(indicator, style="WellMeta.TLabel", width=10, anchor="center")
+        caption.pack(side="left")
+
+        def deployment(*_):
+            deployed = self.deployment.get() == "Deployed"
+            light.paint(deployed)
+            caption.configure(text=self.deployment.get().upper(), foreground=INK if deployed else AMBER)
+            if not self.read_only:
+                self.deploy_button.configure(text="Return to Reserve" if deployed else "Deploy",
+                                             style="Bay.TButton" if deployed else "Service.TButton")
+        self.deployment.trace_add("write", deployment)
+        deployment()
+
+    def inspection(self, tray):
+        from .bay_panel import identity
+        from .touch_sortie import section
+
+        app, unit = self.app, self.unit
+        card_panel = ttk.Frame(tray, style="CardPlate.TFrame", padding=12)
+        card_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        section(card_panel, "01", "Unit Inspection", warm=True).pack(fill="x")
+        identity(card_panel, unit, app.match.players[unit.player]).pack(fill="x", pady=(7, 4))
+        name_row = ttk.Frame(card_panel, style="CardFill.TFrame")
+        name_row.pack(fill="x")
+        ttk.Label(name_row, text=unit.card.number, style="SortieTag.TLabel").pack(side="right", padx=(4, 0))
+        name = ttk.Label(name_row, text=unit.card.name, style="SortieTitle.TLabel", wraplength=240)
+        name.pack(side="left", fill="x", expand=True)
+        name.bind("<Configure>", lambda e: name.configure(wraplength=max(80, e.width-4)))
+        title = ttk.Label(card_panel, text=unit.card.title, style="SortieSubtitle.TLabel", wraplength=240)
+        title.pack(fill="x", pady=(0, 8))
+        title.bind("<Configure>", lambda e: title.configure(wraplength=max(80, e.width-4)))
+
+        def view_card(card=unit.card):
+            show_card(app, card, parent=self.window, unit_id=unit.id)
+
+        ttk.Button(card_panel, text="View Card", style="BayView.TButton", command=view_card).pack(
+            side="bottom", pady=(6, 0))
+        mount = CardMount(card_panel, app, on_open=view_card, width=150, height=100)
+        mount.configure(style="CardWell.TFrame", padding=4)
+        mount.canvas.configure(background=WELL)
+        mount.select(unit.card)
+        mount.pack(fill="both", expand=True)
+
+    def edit_panel(self, tray):
+        housing = self.workspace.layer(tray)
+        housing.grid(row=0, column=1, sticky="nsew")
+        form = self.workspace.layer(housing, width=410, height=395)
+        scroll = ttk.Scrollbar(housing, orient="vertical", command=form.yview)
+        form.pack(side="left", fill="both", expand=True)
+        details = self.workspace.layer(form)
+        form_window = form.create_window(0, 0, anchor="nw", window=details)
+
+        def form_scrolled(first, last):
+            overflow_scrollbar(scroll, first, last)
+            self.workspace.align(form)
+
+        form.configure(yscrollcommand=form_scrolled)
+        details.columnconfigure(0, weight=42, uniform="top")
+        details.rowconfigure(0, weight=3)
+        state = ttk.Frame(details, style="Panel.TFrame", padding=9)
+        self.state_fields(state)
+        tokens = ttk.Frame(details, style="Panel.TFrame", padding=9)
+        self.upgrade_fields(tokens)
+        timeline = ttk.Frame(details, style="Panel.TFrame", padding=9)
+        rail, fields, labels, scale, rounds = self.schedule_fields(timeline)
+        def arrange(_event=None):
+            width = form.winfo_width()
+            compact = form.winfo_height() < 570
+            for panel, strip in ((state, self.state_strip), (tokens, self.upgrade_strip), (timeline, rail)):
+                panel.configure(padding=6 if compact else 9)
+                strip.configure(padding=(7, 4 if compact else 6))
+                badge, title = strip.winfo_children()[:2]
+                prefix = "BaySmall." if compact else ""
+                badge.configure(style=prefix+"SortieIndex.SortieTag.TLabel")
+                title.configure(style=prefix+"Sortie.TLabel")
+            wide = width >= 716
+            details.columnconfigure(1, weight=58 if wide else 0, uniform="top" if wide else "")
+            state.grid(row=0, column=0, sticky="nsew", padx=(0, 10 if wide else 0), pady=(0, 10))
+            tokens.grid(row=0 if wide else 1, column=1 if wide else 0, sticky="nsew", pady=(0, 10))
+            timeline.grid(row=2, column=0, columnspan=2 if wide else 1, sticky="nsew")
+            details.rowconfigure(2, weight=2)
+            fields.columnconfigure(1, minsize=192 if wide else 0)
+            fields.columnconfigure(3, weight=1 if wide else 0, minsize=240 if wide else 0)
+            self.phase_choices.grid_configure(columnspan=1 if wide else 3)
+            labels[1].grid_configure(row=0 if wide else 1, column=2 if wide else 0, padx=(8 if wide else 0, 10))
+            self.ranks.grid_configure(row=0 if wide else 1, column=3 if wide else 1, columnspan=1 if wide else 3)
+            if rounds.columns == ROUNDS:
+                scale.grid()
+                rounds.grid_configure(pady=(25, 2))
+            else:
+                scale.grid_remove()
+                rounds.grid_configure(pady=3)
+            form.itemconfigure(form_window, width=width, height=max(form.winfo_height(), details.winfo_reqheight()))
+            form.configure(scrollregion=form.bbox(form_window))
+
+        form.bind("<Configure>", arrange, add="+")
+        details.bind("<Configure>", arrange, add="+")
+        for row in (self.phase_choices, self.ranks, rounds):
+            row.bind("<Configure>", arrange, add="+")
 
         def follow_focus(event):
             widget = event.widget
@@ -1131,95 +1301,136 @@ class UnitDialog(Dialog):
                 return "break"
 
         self.window.bind("<MouseWheel>", scroll_form, add="+")
-        width, height = app.root.winfo_screenwidth(), app.root.winfo_screenheight()
-        self.show((min(1390, width - 55), min(720, height - 118)))
 
-    def number(self, parent, row, label, variable, minimum, maximum):
-        entry = spinner(parent, variable, minimum, maximum)
-        field(parent, row, label, entry)
-        self.fields[label] = entry
-        self.inputs.append(entry)
+    def schedule_fields(self, timeline):
+        from .bay_panel import ruler
+        from .touch_service import ChoiceRow, destination_positions
+        from .touch_sortie import section
+
+        match, unit = self.app.match, self.unit
+        rail = section(timeline, "04", "Timeline Token")
+        rail.pack(fill="x")
+        summary = ttk.Label(rail, style="BaySummary.TLabel")
+        summary.pack(side="right", padx=4)
+        fields = ttk.Frame(timeline, style="PanelFill.TFrame")
+        fields.pack(fill="both", expand=True, pady=(6, 0))
+        fields.columnconfigure(1, weight=1)
+        fields.rowconfigure((0, 2, 3), weight=1)
+        self.phase_limit = max(match.phases + 1, unit.phase + 1)
+
+        def extend():
+            if not self.read_only:
+                self.phase_limit += 1
+                self.phase_choices.set_values(range(1, self.phase_limit + 1))
+                self.phase.set(str(self.phase_limit))
+
+        self.phase_choices = ChoiceRow(fields, self, self.phase, range(1, self.phase_limit + 1), extend=extend, bay=True)
+        self.ranks = ChoiceRow(fields, self, self.rank, range(1, 6), bay=True)
+        rounds = ChoiceRow(fields, self, self.round, range(1, ROUNDS + 1), bay=True, padded=True)
+        self.fields.update({"Scheduled Phase": self.phase_choices, "Scheduled Round": rounds})
+        notes = ttk.Entry(fields, textvariable=self.note, width=15, style="Bay.TEntry")
+        touch_keyboard(notes, "Unit Token Notes")
+        self.inputs.extend((self.phase_choices, self.ranks, rounds, notes))
+        labels = [ttk.Label(fields, text=title, style="Bay.TLabel") for title in
+                  ("Scheduled Phase", "Stack Position", "Scheduled Round", "Token Notes")]
+        for row, widget in enumerate((self.phase_choices, self.ranks, rounds, notes)):
+            labels[row].grid(row=row, column=0, sticky="w", padx=(0, 10))
+            widget.grid(row=row, column=1, columnspan=3, sticky="ew", pady=3)
+        scale = ruler(fields, self.round, ROUNDS)
+        scale.grid(row=2, column=1, columnspan=3, sticky="new", pady=(2, 0))
+        rounds.grid_configure(pady=(25, 2))
+
+        def update_ranks(*_):
+            values, enabled, selected = destination_positions(match, unit, int(self.phase.get()), int(self.round.get()))
+            self.ranks.set_values(values, enabled=enabled)
+            self.rank.set(str(selected))
+
+        def update_summary(*_):
+            summary.configure(text=f"PHASE {self.phase.get():0>2}  /  ROUND {self.round.get():0>2}  /  STACK {self.rank.get():0>2}")
+
+        self.rank.trace_add("write", update_summary)
+        self.phase.trace_add("write", update_ranks)
+        self.round.trace_add("write", update_ranks)
+        update_ranks()
+        return rail, fields, labels, scale, rounds
 
     def state_fields(self, state):
-        panel_heading(state, "02", "Unit State").pack(fill="x")
-        fields = ttk.Frame(state, style="PanelFill.TFrame")
-        fields.pack(fill="x", pady=(3, 0))
-        fields.columnconfigure(1, weight=1)
-        self.vital_counter(fields, 0, "HP", self.hp, SIDES[self.unit.player], maximum=self.unit.card.hp)
-        self.vital_counter(fields, 2, "Energy", self.energy, ENERGY_YELLOW)
-        ttk.Label(fields, text="STATUS EFFECTS", style="Panel.FieldLabel.TLabel").grid(
-            row=4, column=0, columnspan=2, sticky="w", pady=(6, 3),
-        )
-        statuses = ttk.Frame(fields, style="PanelFill.TFrame")
-        statuses.grid(row=5, column=0, columnspan=2, sticky="ew")
+        from .bay_panel import rule, tile_art
+        from .touch_sortie import section
+
+        self.state_strip = section(state, "02", "Unit State")
+        self.state_strip.pack(fill="x")
+        self.vital_counter(state, "HP", self.hp, "#FF5B86", maximum=self.unit.card.hp)
+        self.vital_counter(state, "Energy", self.energy, ENERGY_YELLOW)
+        rule(state, "STATUS EFFECTS").pack(fill="x", pady=(6, 4))
+        statuses = ttk.Frame(state, style="PanelFill.TFrame", height=78)
+        statuses.pack(fill="both", expand=True)
+        statuses.rowconfigure(0, weight=1)
         self.status_buttons = {}
         self.status_photos = {
-            (status, active): self.app.photos.get(status_art, status, active, 39)
+            (status, active): self.app.photos.get(tile_art, status, active)
             for status in STATUS_EFFECTS for active in (False, True)
         }
         for index, (status, variable) in enumerate(self.statuses.items()):
             button = ttk.Button(
-                statuses, text=status, compound="top", width=9, style="Token.TButton",
+                statuses, text=status, compound="top", style="BayStatus.TButton",
                 command=lambda variable=variable: variable.set(not variable.get()),
             )
             statuses.columnconfigure(index, weight=1, uniform="statuses")
-            button.grid(row=0, column=index, sticky="ew", padx=(0, 3))
+            button.grid(row=0, column=index, sticky="nsew", padx=(0, 3))
             self.status_buttons[status] = button
             self.inputs.append(button)
 
             def update(*_args, status=status, variable=variable, button=button):
                 active = variable.get()
-                button.configure(image=self.status_photos[status, active])
+                button.configure(image=self.status_photos[status, active],
+                                 style="BayLit.TButton" if active else "BayStatus.TButton")
                 button.state(["selected"] if active else ["!selected"])
                 button.state(['disabled'] if self.read_only or (self.deployment.get() == 'Reserve' and not active) else ['!disabled'])
 
             variable.trace_add("write", update)
             self.deployment.trace_add("write", update)
             update()
-        if not self.read_only:
-            self.reserve_button = ttk.Button(
-                fields, text="Return To Reserve", style="Quiet.TButton", command=lambda: self.deployment.set("Reserve"),
-            )
-            self.reserve_button.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 1))
-            self.inputs.append(self.reserve_button)
-        self.deployment.trace_add("write", self.update_deployment)
-        self.update_deployment()
 
-    def update_deployment(self, *_args):
-        deployed = self.deployment.get() == "Deployed"
-        text = "Deployed" if deployed else "Reserve" if self.read_only else "Deploy"
-        self.deploy_button.configure(text=text)
-        self.deploy_button.state(["disabled"] if self.read_only or deployed else ["!disabled"])
-        if not self.read_only:
-            self.reserve_button.state(["!disabled"] if deployed else ["disabled"])
+    def step(self, parent, value, delta, maximum=None):
+        box = ttk.Frame(parent, width=48, height=54, style="PanelFill.TFrame")
+        box.pack(side="left" if delta < 0 else "right")
+        box.pack_propagate(False)
+        button = ttk.Button(box, text="−" if delta < 0 else "+", style="Bay.Card.Compact.TButton",
+                            command=lambda: self.adjust_count(value, delta, maximum))
+        button.pack(expand=True, fill="both")
+        self.inputs.append(button)
+        return button
 
-    def vital_counter(self, parent, row, label, value, color, *, maximum=None):
-        heading = ttk.Frame(parent, style="PanelFill.TFrame")
-        heading.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(5, 2))
-        photo = self.app.photos.get(token_art, label.lower(), 21)
+    def vital_counter(self, parent, label, value, color, *, maximum=None):
+        from .bay_panel import drums
+
+        row = ttk.Frame(parent, style="PanelFill.TFrame")
+        row.pack(fill="x", expand=True, pady=(5, 1))
+        minus, plus = self.step(row, value, -1, maximum), self.step(row, value, 1, maximum)
+        body = ttk.Frame(row, style="PanelFill.TFrame")
+        body.pack(fill="x", expand=True, padx=8)
+        heading = ttk.Frame(body, style="PanelFill.TFrame")
+        heading.pack(fill="x")
+        photo = self.app.photos.get(token_art, label.lower(), 23)
         self.counter_photos.append(photo)
-        caption = label.upper() if maximum is None else f"{label} / {maximum}"
-        ttk.Label(heading, text=caption, style="Panel.FieldLabel.TLabel", compound="left",
-                  image=photo).pack(side="left")
-        entry = ttk.Entry(heading, textvariable=value, width=5, justify="center")
-        entry.pack(side="right")
+        if maximum is not None:
+            ttk.Label(heading, text=f" / {maximum}", style="BayMeta.TLabel").pack(side="right")
+        dial = ttk.Frame(heading, width=61, height=37, style="Well.TFrame")
+        dial.pack(side="right")
+        dial.pack_propagate(False)
+        ttk.Label(heading, text=" " + label.upper(), style="Bay.TLabel", image=photo, compound="left").pack(side="left")
+        entry = ttk.Entry(dial, textvariable=value, width=4, justify="center",
+                          font=(families(parent)[0], -20, "bold"), style="BayNumber.TEntry")
+        entry.pack(fill="both", expand=True)
         touch_keyboard(entry, label, numeric=True)
+        drums(dial, value, entry)
         self.fields[label] = entry
         self.inputs.append(entry)
         for key, delta in (("<Up>", 1), ("<Down>", -1)):
             entry.bind(key, lambda _event, delta=delta: self.adjust_count(value, delta, maximum))
-
-        bar = ttk.Frame(parent, style="Well.TFrame")
-        bar.grid(row=row + 1, column=0, columnspan=2, sticky="ew")
-        minus = ttk.Button(bar, text="−", width=2, style="Compact.TButton",
-                           command=lambda: self.adjust_count(value, -1, maximum))
-        plus = ttk.Button(bar, text="+", width=2, style="Compact.TButton",
-                          command=lambda: self.adjust_count(value, 1, maximum))
-        minus.pack(side="left")
-        plus.pack(side="right")
-        meter = tk.Canvas(bar, background=CELL, highlightthickness=0, height=10, width=70)
-        meter.pack(side="left", expand=True, fill="x", padx=6)
-        self.inputs.extend((minus, plus))
+        meter = tk.Canvas(body, background="#101314", highlightthickness=0, height=21, width=70)
+        meter.pack(fill="x", pady=(4, 0))
 
         def update(*_args):
             amount = self.counter_amount(value)
@@ -1229,78 +1440,88 @@ class UnitDialog(Dialog):
             segments = ENERGY_SEGMENTS if maximum is None else min(24, maximum)
             filled = min(amount or 0, segments) if maximum is None else round(min(amount or 0, maximum) * segments / maximum)
             meter.delete("all")
-            draw_segments(meter, 0, 1, meter.winfo_width(), 8, segments, filled, color, tag="vitals")
+            draw_segments(meter, 4, 4, meter.winfo_width()-6, 13, segments, filled, color, tag="vitals")
+            draw_segments(meter, 4, 4, meter.winfo_width()-6, 4, segments, filled,
+                          "#FF94AE" if maximum else "#FFEA9C", tag="vitals")
 
         meter.bind("<Configure>", update)
         value.trace_add("write", update)
         update()
 
     def upgrade_fields(self, parent):
-        panel_heading(parent, "03", "Upgrades").pack(fill="x")
+        from .bay_panel import rule
+        from .touch_sortie import section
+
+        self.upgrade_strip = section(parent, "03", "Upgrades")
+        self.upgrade_strip.pack(fill="x")
         self.shield_fields(parent)
+        row = ttk.Frame(parent, style="PanelFill.TFrame")
+        row.pack(fill="both", expand=True, pady=(6, 1))
+        row.columnconfigure((0, 1), weight=1, uniform="upgrades")
+        row.rowconfigure(0, weight=1)
         self.upgrade_buttons = {}
-        for key in COUNTED_UPGRADES:
-            counter = ttk.Frame(parent, style="Well.TFrame", padding=(4, 2))
-            counter.pack(fill="x", pady=(3, 0))
-            ttk.Label(counter, text=key.title(), style="Well.TLabel").pack(side="left", padx=3)
-            self.upgrade_buttons[key] = self.token_counter(counter, self.upgrades[key], key)
+        for column, key in enumerate(("strength", "speed")):
+            group = ttk.Frame(row, style="Panel.TFrame", padding=(6, 7))
+            group.grid(row=0, column=column, sticky="nsew", padx=(0, 6) if not column else 0)
+            rule(group, key.upper()).pack(fill="x", pady=(0, 6))
+            controls = ttk.Frame(group, style="PanelFill.TFrame")
+            controls.pack(fill="x", expand=True)
+            self.upgrade_buttons[key] = self.token_counter(controls, self.upgrades[key], key)
 
     def token_counter(self, parent, value, key):
-        photo = self.app.photos.get(upgrade_art, key)
+        photo = self.app.photos.get(upgrade_art, key, 35)
         self.counter_photos.append(photo)
-        plus = ttk.Button(parent, text="+", width=2, style="Compact.TButton",
-                          command=lambda: self.adjust_count(value, 1))
-        plus.pack(side="right")
-        icon = ttk.Button(parent, image=photo, textvariable=value, compound="left", width=-3,
-                          style="Compact.TButton", command=lambda: self.adjust_count(value, 1))
-        icon.pack(side="right", padx=2)
+        minus = self.step(parent, value, -1)
+        self.step(parent, value, 1)
+        icon = ttk.Button(parent, image=photo, textvariable=value, compound="left",
+                          style="BayDial.TButton", command=lambda: self.adjust_count(value, 1))
+        icon.pack(fill="both", expand=True, padx=5)
         icon.bind("<Button-3>", lambda _event: self.adjust_count(value, -1))
         icon.bind("<minus>", lambda _event: self.adjust_count(value, -1))
-        minus = ttk.Button(parent, text="−", width=2, style="Compact.TButton",
-                           command=lambda: self.adjust_count(value, -1))
-        minus.pack(side="right")
-        self.inputs.extend((minus, icon, plus))
+        self.inputs.append(icon)
 
         def update(*_args):
             minus.state(["!disabled"] if self.counter_amount(value) and not self.read_only else ["disabled"])
+            icon.configure(compound="left" if len(str(value.get())) < 3 else "text")
 
         value.trace_add("write", update)
         update()
         return icon
 
     def shield_fields(self, parent):
-        ttk.Label(parent, text="Shields", style="Panel.TLabel").pack(anchor="w", pady=(5, 1))
+        from .bay_panel import tile_art
+
+        legend = "SHIELDS" if self.read_only else "SHIELDS   Tap to cycle · Empty → Active → Inactive"
+        ttk.Label(parent, text=legend, style="BayMeta.TLabel").pack(anchor="w", pady=(6, 5))
         row = ttk.Frame(parent, style="PanelFill.TFrame")
-        row.pack(fill="x")
+        row.pack(fill="both", expand=True)
+        row.rowconfigure(0, weight=1, minsize=79)
         self.shield_photos = {
-            state: self.app.photos.get(upgrade_art, f"shield_{state}", 39)
+            state: self.app.photos.get(tile_art, "shield", state)
             for state in SHIELD_STATES
         }
         self.shield_buttons = []
         for index, shield in enumerate(self.shields):
-            button = ttk.Button(row, compound="top", width=10, style="Token.TButton",
+            button = ttk.Button(row, compound="top", style="BayEmpty.TButton",
                                 command=lambda index=index: self.cycle_shield(index))
             row.columnconfigure(index, weight=1, uniform="shields")
-            button.grid(row=0, column=index, sticky="ew", padx=(0, 3))
+            button.grid(row=0, column=index, sticky="nsew", padx=(0, 3))
             self.shield_buttons.append(button)
             self.inputs.append(button)
 
             def update(*_args, index=index, shield=shield, button=button):
                 state = shield.get()
                 label = {"empty": "Empty", "active": "Active", "spent": "Inactive"}[state]
-                button.configure(image=self.shield_photos[state], text=f"{index + 1} {label}")
+                style = {"empty": "BayEmpty", "active": "BayActive", "spent": "BayLit"}[state]
+                button.configure(image=self.shield_photos[state], text=f"{index + 1} {label}", style=style + ".TButton")
 
             shield.trace_add("write", update)
             update()
-        if not self.read_only:
-            ttk.Label(parent, text="Click to cycle · Empty → Active → Inactive", style="PanelMuted.TLabel").pack(
-                anchor="w", pady=(2, 2),
-            )
         active, spent = self.unit.extra_shields
         if active or spent:
             keep = ttk.Checkbutton(
                 parent, text=f"Keep Older Shields (+{active} Active, +{spent} Inactive)",
-                variable=self.keep_extra_shields,
+                variable=self.keep_extra_shields, style="Panel.TCheckbutton",
             )
             keep.pack(anchor="w", pady=(1, 3))
             self.inputs.append(keep)
@@ -1325,31 +1546,15 @@ class UnitDialog(Dialog):
         except ValueError:
             return None
 
-    def update_ranks(self, *_args):
-        try:
-            phase = whole_number(self.phase.get(), "Scheduled Phase", 1)
-            round_number = whole_number(self.round.get(), "Scheduled Round", 1, ROUNDS)
-        except ValueError:
-            self.ranks.configure(values=("Bottom",))
-            self.rank.set("Bottom")
-            return
-        unit = self.unit
-        tokens = self.app.match.tokens(unit.player, phase, round_number)
-        if unit in tokens:
-            self.ranks.configure(values=[str(rank) for rank in range(1, len(tokens) + 1)])
-            self.rank.set(str(tokens.index(unit) + 1))
-        else:
-            self.ranks.configure(values=["Bottom", *(str(rank) for rank in range(1, len(tokens) + 1))])
-            self.rank.set("Bottom")
-
     def snapshot(self):
         return tuple(variable.get() for variable in self.variables)
 
     def update_draft(self, *_args):
         dirty = self.snapshot() != self.original
-        message = "●  Unsaved unit changes" if dirty else "●  Unit state loaded"
+        self.draft_lamp.paint(not dirty)
+        message = "Unsaved unit changes" if dirty else "Unit state loaded"
         if self.unit.fueled and not self.unit.deployed and self.deployment.get() == "Deployed":
-            message = "●  Fueled · +1 Energy on save"
+            message = "Fueled · +1 Energy on save"
         self.status.configure(text=message, style="Attention.TLabel" if dirty else "RailMeta.TLabel")
         for widget in self.fields.values():
             widget.state(["!invalid"])
@@ -1357,7 +1562,7 @@ class UnitDialog(Dialog):
     def cancel(self):
         if not self.read_only and self.snapshot() != self.original:
             decision = messagebox.askyesnocancel("Unsaved Unit Changes",
-                                                "Save the draft before leaving?\nYes: save · No: discard · Cancel: stay.",
+                                                "Save the draft before leaving the Service Bay?",
                                                 parent=self.window)
             if decision is None:
                 return
@@ -1483,7 +1688,7 @@ class TimelineActionDialog(Dialog):
         panel_heading(panel, f"P{player + 1}", "Acting Unit").pack(fill="x")
         choice = UnitPicker(panel, app, [(unit, None) for unit in units])
         choice.pack(fill="x", pady=(8, 5))
-        preselect_unit(choice, units, app.selected_id)
+        preselect_unit(choice, units, app.match.preferred_actor(player, app.selected_id))
         ttk.Label(panel, text=hint if units else "This player has no deployed units.",
                   style="PanelMuted.TLabel").pack(anchor="w")
 
@@ -1492,7 +1697,7 @@ class TimelineActionDialog(Dialog):
             if index >= 0:
                 unit = units[index]
                 if app.edit(lambda draft: apply(draft, unit.id), self.window):
-                    app.announce(f"●  Saved · {unit.label} {result}")
+                    app.announce(f"Saved · {unit.label} {result}")
                     self.window.destroy()
                     if action == "Energize":
                         app.deployment.play_energize(side=unit.player)
@@ -1612,7 +1817,7 @@ class ScoreDialog(Dialog):
         self.record_button.configure(text=action_label)
         if unit_action and not unit_defeat:
             if self.targets.current() < 0:
-                preselect_unit(self.targets, units, self.app.selected_id)
+                preselect_unit(self.targets, units, self.app.match.preferred_actor(side, self.app.selected_id))
             hint = ('Award 2 VP for a defeat resolved at the table. Enter only unpaid TL.' if reason == GARRISON_DEFEAT
                     else 'Award 2 VP and advance the rescuing unit two Timeline spaces.')
             self.hint.configure(text=hint
@@ -1688,7 +1893,7 @@ class ScoreDialog(Dialog):
         else:
             self.points.set(str(unit.card.vp + sum(weapon.vp for weapon in self.selected_remote_weapons())) if unit else "")
 
-    def record(self):
+    def record(self, *, reward=False, maneuver=False):
         reason = self.selected_reason()
         unit, system = self.selected_target()
         if reason in self.UNIT_ACTIONS and unit is None:
@@ -1710,7 +1915,7 @@ class ScoreDialog(Dialog):
             elif reason == UNIT_DEFEAT:
                 match.defeat_unit(unit.id, phase, note=note, defeated_weapons=defeated_weapons, escape_form=escape or None)
             elif reason in self.UNIT_ACTIONS:
-                match.record_garrison(unit.id, phase, reason, note=note,
+                match.record_garrison(unit.id, phase, reason, note=note, reward=reward, maneuver=maneuver,
                                       unpaid_tl=self.unpaid_tl.get() if hasattr(self, 'unpaid_tl') else 0)
             else:
                 match.record_score(self.player, phase, self.points.get(), f"{reason} · {note}" if note else reason)
@@ -1718,11 +1923,12 @@ class ScoreDialog(Dialog):
         if self.app.edit(apply, self.window):
             points = sum(entry.points for entry in self.app.match.scores[score_count:])
             if escape:
-                self.app.announce("●  Emergency Escape · Zeong Head · −1 Energy · No VP awarded")
+                self.app.announce("Emergency Escape · Zeong Head · −1 Energy · No VP awarded")
             elif reason == UNIT_DEFEAT and unit.is_zeong_head:
-                self.app.announce(f"●  Vengeful Echo · Zeong returned to Reserve · Player {self.player + 1} +{points} VP")
+                self.app.announce(f"Vengeful Echo · Zeong returned to Reserve · Player {self.player + 1} +{points} VP")
             else:
-                self.app.announce(f"●  Saved · Player {self.player + 1} {points:+d} VP")
+                notice = self.app.match.rescue_notice(unit.id) if reason == GARRISON_RESCUE else ""
+                self.app.announce(f"Saved · Player {self.player + 1} {points:+d} VP" + (f" · {notice}" if notice else ""))
             self.window.destroy()
             if reason == UNIT_DEFEAT and points > 0:
                 self.app.deployment.play_defeat()
@@ -1735,7 +1941,7 @@ class ScoreDialog(Dialog):
 def show_history(app):
     dialog = Dialog(app.root, "Victory Point History")
     match = app.match
-    dialog.workspace.caption(dialog.body, "Victory Point History").pack(anchor="w", pady=(0, 8))
+    overlay.totals(dialog.body, match)
     goals = [entry.reason.partition(" · ")[0] == ScoreDialog.SCENARIO_GOAL for entry in match.scores]
     has_goals = any(goals)
     frame, entries = table(dialog.body, (
@@ -1756,18 +1962,14 @@ def show_history(app):
         ))
     if not match.scores:
         dialog.workspace.caption(dialog.body, "No VP adjustments recorded yet.", "Muted.TLabel").pack(anchor="w", pady=6)
-    FooterButton(dialog.footer, text="Close", command=dialog.window.destroy).pack(side="right")
+    overlay.action(dialog.footer, "Close", dialog.cancel)
     dialog.show()
 
 
 def show_finish(app):
     match = app.match
     dialog = Dialog(app.root, "Finish Match")
-    dialog.workspace.caption(dialog.body, "Final Score").pack(anchor="w")
-    for side in range(2):
-        dialog.workspace.caption(dialog.body, f"{match.players[side]} · {match.total(side)} VP", "TLabel").pack(
-            anchor="w", pady=(4, 0),
-        )
+    overlay.totals(dialog.body, match)
     choice = None
     if match.total(0) == match.total(1):
         dialog.workspace.caption(dialog.body, "Tied score. Which player acted last?", "TLabel").pack(

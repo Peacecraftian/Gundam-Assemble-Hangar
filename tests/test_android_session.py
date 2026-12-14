@@ -26,6 +26,264 @@ class TabletSessionTests(unittest.TestCase):
         self.s.close()
         self.s = Session(self.root)
 
+    def test_beak_foot_bonus_dice_are_saved_once_and_undo_with_the_attack(self):
+        from unittest.mock import patch
+        self.s.start("Blue", "Red", 2, "", json.dumps([["EX02-U02"], ["ST01-U02"]]))
+        self.s.deploy(1)
+        self.s.deploy(2)
+        before = self.s.match.to_json()
+        self.s.declare(1, 2, "Beak Foot", 3, 1)
+        faces = "[9, 10, 1]"
+        self.s.settle_roll(faces, 1, False)
+        self.assertTrue(json.loads(self.s.pending())["extra_pending"])
+        with self.assertRaises(ValueError):
+            self.s.finish_attack(1, 2, faces, 1, 0, "Beak Foot")
+        with patch("companion.match.randbelow", side_effect=[2, 9]):
+            self.s.roll_extra_dice(faces, 1)
+        self.reopen()
+        p = json.loads(self.s.pending())
+        self.assertEqual((p["extra_roll"], p["extra_pending"], p["extra_hits"]), ([3, 10], False, 2))
+        with self.assertRaises(ValueError):
+            self.s.roll_extra_dice(faces, 1)
+        with self.assertRaises(ValueError):
+            self.s.settle_roll("[3, 3, 3]", 1, False)
+        with self.assertRaises(ValueError):
+            self.s.finish_attack(1, 2, faces, 0, 0, "Beak Foot")
+        self.assertEqual(json.loads(self.s.damage_preview(2, 2, 0))["hp_loss"], 4)
+        self.s.finish_attack(1, 2, faces, 1, 0, "Beak Foot")
+        self.assertEqual(self.s.unit(2).hp, self.s.unit(2).card.hp - 4)
+        self.s.undo()
+        self.assertEqual(self.s.match.to_json(), before)
+
+    def test_delta_plus_speed_updates_preview_and_paid_pool(self):
+        self.start()
+        self.s.deploy(1)
+        self.s.deploy(2)
+        self.s.upgrade(1, "speed")
+        self.assertEqual(self.s.attack_modifiers(1, "[2]", "Beam Rifle", False, False).strength, 1)
+        self.s.declare(1, 2, "Beam Rifle", 6, 0)
+        self.assertEqual(self.s.match.pending_attack["count"], 7)
+        faces = "[10,9,1,1,1,1,1]"
+        self.s.settle_roll(faces, 0, False)
+        self.s.finish_attack(1, 2, faces, 0, 0, "Beam Rifle")
+        self.assertEqual(self.s.unit(1).speed, 2)
+
+    def test_activation_reopen_handoff_and_undo_with_firing_line(self):
+        self.s.start("Blue", "Red", 2, "", json.dumps([["ST01-U02"], ["PA01-U02"]]))
+        self.s.deploy(1)
+        self.s.deploy(2)
+        self.s.change(1, "energy", 1)
+        self.s.toggle_activation(1)
+        self.s.use_command(1, "Full Power")
+        before = self.s.match.to_json()
+        self.reopen()
+        self.assertEqual(self.s.attack_modifiers(1, "[2]", "Beam Saber", False, False).strength, 3)
+        self.s.toggle_activation(2)
+        self.s.undo()
+        self.assertEqual(self.s.match.to_json(), before)
+        self.s.toggle_activation(2)
+        bonus = self.s.attack_modifiers(2, "[1]", "Beam Rifle", False, False, True)
+        self.assertEqual((bonus.strength, bonus.accuracy), (1, 1))
+        self.s.declare_targets(2, "[1]", "Beam Rifle", 7, -1, "[0]", False, False, True)
+        self.reopen()
+        pending = json.loads(self.s.pending())
+        self.assertEqual((pending["count"], pending["accuracy"]), (8, 0))
+        self.assertEqual(self.s.match.active_id, 2)
+
+    def test_assisted_maneuver_and_supply_save_and_undo_together(self):
+        self.s.start("Blue", "Red", 2, "", json.dumps([["EX01-U02"], ["ST01-U01"]]))
+        self.s.deploy(1)
+        self.s.change(1, "energy", 1)
+        self.s.toggle_activation(1)
+        before = self.s.match.to_json()
+        self.s.garrison_rescue(1, True, True)
+        self.reopen()
+        self.assertFalse(self.s.match.can_rescue_maneuver(1))
+        self.assertEqual((self.s.unit(1).energy, self.s.unit(1).shield_active, self.s.match.total(0)), (0, 1, 2))
+        self.s.undo()
+        self.assertEqual(self.s.match.to_json(), before)
+
+    def test_dx01_challenge_guard_responses_persist_and_undo(self):
+        s = self.s
+        s.start("Blue", "Red", 2, "", json.dumps([["DX01-U01","DX01-U11"], ["DX01-U09","DX01-U04","DX01-U08"]]))
+        for uid in range(1, 6):
+            s.deploy(uid)
+        s.change(4, "energy", 1)
+        s.change(5, "energy", 1)
+        s.toggle_activation(1)
+        before = s.match.to_json()
+        self.assertEqual(s.challenge_choices(1, "[3]")[0][:2], (3,4))
+        gun = "Hyper Bazooka"
+        self.assertEqual(s.attack_modifiers(1,"[3]",gun,False,False,challenges="[[3,4]]").strength, 0)
+        s.declare_targets(1,"[3]",gun,1,0,"[0]",challenges="[[3,4]]")
+        s.settle_roll("[4]", 0, False)
+        self.assertEqual(json.loads(s.pending())["guard_choices"][0][0], 4)
+        s.guard(4, "[4]")
+        self.reopen()
+        s = self.s
+        self.assertFalse(json.loads(s.pending())["guard_choices"])
+        s.finish_attack(1,4,"[4]",0,0,gun)
+        self.assertEqual((s.unit(4).shield_spent, s.unit(4).energy), (1, 0))
+        after = s.match.to_json()
+        s.ability_damage(2, "Artillery Support", 2, '["4"]', -1, 0)
+        self.reopen()
+        s = self.s
+        self.assertEqual([u.id for u in s.match.response_units()], [5])
+        s.ability_damage(5, "Tri-Star Assault", 5, '["1"]', 0, 0)
+        self.assertFalse(s.match.responses)
+        s.undo()
+        s.undo()
+        self.assertEqual(s.match.to_json(), after)
+        s.score(0, 1, 1, "Scenario goal")
+        self.assertFalse(s.match.responses)
+        s.undo()
+        s.undo()
+        self.assertEqual(s.match.to_json(), before)
+
+    def test_mine_commands_reopen_and_undo(self):
+        s = self.s
+        s.start("Blue","Red",2,"",json.dumps([["DX01-U10"],["DX01-U01"]]))
+        s.deploy(1)
+        s.toggle_activation(1)
+        s.change(1,"energy",1)
+        before = s.match.to_json()
+        s.use_mines(1,"Mine Cluster",2)
+        self.reopen()
+        s = self.s
+        self.assertEqual(s.unit(1).mine_supply,4)
+        s.use_mines(1,"Mine Pack Thrusters",1)
+        self.assertEqual(s.unit(1).mine_supply,5)
+        self.assertEqual([c[0] for c in s.match.mine_choices(1)], ["Mine removed"])
+        s.undo()
+        s.undo()
+        self.assertEqual(s.match.to_json(),before)
+
+    def test_cowardly_shot_reopen_critical_and_undo(self):
+        s = self.s
+        s.start("Blue", "Red", 2, "", json.dumps([["DX01-U02"], ["DX01-U03"]]))
+        s.deploy(1)
+        s.deploy(2)
+        s.toggle_activation(1)
+        before = s.match.to_json()
+        s.declare(1, 2, "Beam Rifle", 1, 0)
+        s.settle_roll("[9]", 0, False)
+        self.reopen()
+        s = self.s
+        self.assertIn("Entrenched", json.loads(s.pending())["effect_note"])
+        self.assertIn("Slow", json.loads(s.damage_preview(2, 1, 0))["response"])
+        self.assertFalse(json.loads(s.damage_preview(2, 1, 99))["response"])
+        s.finish_attack(1, 2, "[9]", 0, 0, "Beam Rifle", respond=True)
+        self.assertEqual((s.unit(1).energy, s.unit(2).statuses), (0, ["Slow"]))
+        s.undo()
+        self.assertEqual(s.match.to_json(), before)
+
+    def test_single_stunning_shot_miss_reopens_and_undo_restores_both_tokens(self):
+        s = self.s
+        s.start("Blue", "Red", 2, "", json.dumps([["PA01-U02"], ["ST01-U01"]]))
+        s.deploy(1)
+        s.deploy(2)
+        s.change(1, "energy", 1)
+        s.toggle_activation(1)
+        before = s.match.to_json()
+        start = s.unit(2).round
+        s.declare(1, 2, "Beam Rifle", 1, 0)
+        s.settle_roll("[1]", 0, False)
+        self.reopen()
+        s = self.s
+        self.assertIn("Stunning Shot", json.loads(s.damage_preview(2, 0, 0))["response"])
+        s.finish_attack(1, 2, "[1]", 0, 0, "Beam Rifle", respond=True)
+        self.assertEqual((s.unit(1).energy, s.unit(2).round), (0, start + 1))
+        s.undo()
+        self.assertEqual(s.match.to_json(), before)
+
+    def test_crowd_control_tracks_final_damage_and_undo_restores_deck_order(self):
+        s = self.s
+        s.start("Blue", "Red", 2, "", json.dumps([["PA01-U03"], ["ST01-U01","ST01-U04"]]))
+        for uid in (1, 2, 3):
+            s.deploy(uid)
+        for number in s.eligible_cards(0)[:9]:
+            s.deck_action(0, "add", number)
+        s.deck_action(0, "lock", "")
+        s.deck_action(0, "draw", "")
+        s.toggle_activation(1)
+        before = s.match.to_json()
+        top = s.match.decks[0].pile[0]
+        s.declare_targets(1, "[2,3]", "Quadruple Bop Missile", 1, 0, "[0,0]")
+        s.settle_roll("[4]", 0, False)
+        args = (json.dumps(dict(values=[4], accuracy=0)), "[0,0]")
+        self.assertTrue(s.group_review(*args, "[0,0]")[1].label)
+        self.assertFalse(s.group_review(*args, "[0,-1]")[1].label)
+        s.finish_group(*args, "[0,0]", False, respond=True)
+        self.reopen()
+        self.assertEqual(self.s.match.decks[0].hand[-1], top)
+        self.s.undo()
+        self.assertEqual(self.s.match.to_json(), before)
+
+    def test_rescue_bonus_and_status_declaration_undo_as_one_edit_each(self):
+        self.s.start("Blue", "Red", 2, "", json.dumps([["ST01-U01","ST01-U05"], ["EX02-U03"]]))
+        for i in (1, 2, 3):
+            self.s.deploy(i)
+        self.s.toggle_activation(1)
+        before = self.s.match.to_json()
+        self.s.garrison_rescue(1, True)
+        self.assertEqual((self.s.unit(1).energy, self.s.match.total(0)), (1, 2))
+        self.s.undo()
+        self.assertEqual(self.s.match.to_json(), before)
+        self.s.toggle_activation(2)
+        self.s.change(2, "energy", 1)
+        before = self.s.match.to_json()
+        preview = self.s.attack_modifiers(2, "[3]", "Beam Sword", False, False, False, True)
+        self.assertEqual(preview.strength, 2)
+        self.s.declare_targets(2, "[3]", "Beam Sword", 7, 0, "[0]", False, False, False, True)
+        self.reopen()
+        self.assertEqual(self.s.unit(3).statuses, ["Slow"])
+        self.assertEqual(self.s.unit(2).energy, 0)
+        self.assertEqual(json.loads(self.s.pending())["count"], 9)
+        self.s.undo()
+        self.assertEqual(self.s.match.to_json(), before)
+
+    def test_repeat_available_after_reopen_and_restored_by_undo(self):
+        self.s.start("Blue", "Red", 2, "", json.dumps([["EX02-U01"], ["EX02-U03"]]))
+        self.s.deploy(1)
+        self.s.deploy(2)
+        self.s.toggle_activation(1)
+        self.s.declare(1, 2, "Beam Sabers", 1, 0)
+        self.s.settle_roll("[9]", 0, False)
+        self.s.finish_attack(1, 2, "[9]", 0, 0, "Beam Sabers")
+        before = self.s.match.to_json()
+        self.reopen()
+        self.assertEqual(self.s.match.repeat_weapon(1), "Beam Sabers")
+        self.s.declare_targets(1, "[2]", "Beam Sabers", 1, 0, "[0]", False, False, False, False, True)
+        self.s.settle_roll("[10]", 0, False)
+        self.reopen()
+        self.assertNotIn("Repeat", json.loads(self.s.pending())["effect_note"])
+        self.s.finish_attack(1, 2, "[10]", 0, 0, "Beam Sabers")
+        self.assertFalse(self.s.match.repeat_weapon(1))
+        self.s.undo()
+        self.assertEqual(self.s.match.to_json(), before)
+
+    def test_player_deck_survives_activity_return_and_undo(self):
+        self.start()
+        other = Session(self.root)
+        try:
+            self.assertIn('EX01-T03', other.eligible_cards(0))
+            self.assertNotIn('EX01-T03', other.eligible_cards(1))
+            for number in other.eligible_cards(0)[:9]:
+                other.deck_action(0,'add',number)
+            other.deck_action(0,'lock','')
+            other.deck_action(0,'draw','')
+            self.assertFalse(json.loads(other.deck_state(0,'','hand',False))['rows'])
+            hand = json.loads(other.deck_state(0,'','hand',True))['rows']
+            self.assertEqual(len(hand),3)
+        finally:
+            other.close()
+        self.s.reload_match()
+        self.assertEqual(self.s.match.decks[0].hand,hand)
+        self.s.undo()
+        self.reopen()
+        self.s.deck_action(0,'draw','')
+        self.assertEqual(self.s.match.decks[0].hand,hand)
+
     def test_multi_target_roll_reopens_and_undo_restores_saturated_fire(self):
         self.s.start("Blue", "Red", 2, "", json.dumps([["DX01-U11"], ["ST01-U01", "DX01-U09"]]))
         s = self.s

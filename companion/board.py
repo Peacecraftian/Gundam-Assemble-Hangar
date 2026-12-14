@@ -817,10 +817,11 @@ class Timeline(tk.Canvas):
     def draw_token(self, unit, box, dense, *, ghost=False, angle=0):
         """Draw the Number Rail frame and labels around the Unit's source portrait."""
         x, y, right, bottom = box
-        color = SIDES[unit.player]
+        active = unit.id == self.app.match.active_id
+        color = AMBER if active else SIDES[unit.player]
         selected = unit.id == self.app.selected_id or ghost
         tags = ("drag_ghost",) if ghost else (f"token{unit.id}",)
-        edge = AMBER if selected else BORDER
+        edge = AMBER if active or selected else BORDER
         center_x, center_y = (x + right) / 2, (y + bottom) / 2
         sine, cosine = sin(radians(angle)), cos(radians(angle))
 
@@ -888,7 +889,7 @@ class Timeline(tk.Canvas):
             label = label.removesuffix(" (EW)").replace("Gundam ", "", 1)
         self.create_text(*point(name_left, center_y), anchor="w",
                          text=fit_text(label, available, face), fill=INK, font=face, angle=angle, tags=tags)
-        rectangle(*box, radius=5, fill="", outline=edge, width=2 if selected else 1)
+        rectangle(*box, radius=5, fill="", outline=edge, width=3 if active else 2 if selected else 1)
 
     def start(self, event):
         self.finish_settle()

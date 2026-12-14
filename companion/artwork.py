@@ -95,6 +95,23 @@ def decal_art(name, color=None, size=None, transpose=None):
     return image
 
 
+def edit_icon(color):
+    """Open square and stylus on the navigation icons' 24-unit, two-stroke grid."""
+    scale = 6
+    icon = Image.new("RGBA", (24 * scale, 24 * scale))
+    draw = ImageDraw.Draw(icon)
+
+    def stroke(points):
+        path = [(x * scale, y * scale) for x, y in points]
+        draw.line(path, fill=color, width=2 * scale, joint="curve")
+        for x, y in (path[0], path[-1]):
+            draw.ellipse((x-scale, y-scale, x+scale-1, y+scale-1), fill=color)
+
+    stroke([(11, 4), (5, 4), (3, 6), (3, 19), (5, 21), (18, 21), (20, 19), (20, 13)])
+    stroke([(8, 16), (9, 12), (18, 3), (19, 3), (21, 5), (21, 6), (12, 15), (8, 16)])
+    return icon.resize((22, 22), Image.Resampling.LANCZOS)
+
+
 def navigation_icon(name, color):
     try:
         with Image.open(ASSETS / "Images" / "Navigation" / f"{name}.png") as source:

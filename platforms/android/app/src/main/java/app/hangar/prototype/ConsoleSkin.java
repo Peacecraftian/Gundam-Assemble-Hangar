@@ -10,6 +10,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import java.io.*;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 final class ConsoleSkin {
     static final int INK=0xfff2ede0, EDGE=0xff626e6c, PANEL=0xff242b2d, WELL=0xff191f21,
@@ -53,22 +56,7 @@ final class ConsoleSkin {
         b.setMinHeight(dp(c,48));b.setMinimumHeight(dp(c,48));
         finish(b,0xff425053,0xff303a3c,EDGE,INK,verticalInsetDp);return b;
     }
-    static android.app.AlertDialog.Builder dialog(Context c) {
-        return new android.app.AlertDialog.Builder(c){
-            @Override public android.app.AlertDialog create(){
-                android.app.AlertDialog dialog=super.create();
-                dialog.setOnShowListener(ignored->{
-                    dialog.getWindow().setBackgroundDrawable(new InsetDrawable(plate(c,PANEL,WELL,EDGE),dp(c,5)));
-                    for(int which:new int[]{-1,-2,-3}){
-                        Button b=dialog.getButton(which);if(b==null || b.getVisibility()!=View.VISIBLE)continue;
-                        b.setAllCaps(false);b.setTypeface(font(c));b.setMinHeight(dp(c,48));b.setMinimumWidth(dp(c,96));
-                        if(which==-1)primary(b);else finish(b,0xff425053,0xff303a3c,EDGE,INK);
-                    }
-                });
-                return dialog;
-            }
-        };
-    }
+    static BridgeDialog dialog(Context c) { return new BridgeDialog(c); }
     static Drawable hazard(Context c){
         Drawable marker=new Drawable(){
             final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -110,6 +98,18 @@ final class ConsoleSkin {
                 return portrait;
             } catch(IOException e) {throw new IllegalStateException(file,e);}
         }
+    }
+    private static Set<String> fullArt;
+    static String sortieImage(Context c, String number, String printed) {
+        if (fullArt == null) {
+            try {
+                fullArt = new HashSet<>(Arrays.asList(c.getAssets().list("sortie")));
+            } catch (IOException e) {
+                throw new IllegalStateException("Could not read the Sortie art catalog", e);
+            }
+        }
+        String name = number + ".webp";
+        return fullArt.contains(name) ? "sortie/" + name : printed;
     }
     static Drawable art(Context c,String file) {
         Drawable.ConstantState cached=artwork.get(file);

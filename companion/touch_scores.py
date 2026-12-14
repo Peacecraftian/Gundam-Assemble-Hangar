@@ -1,11 +1,36 @@
 """Touch-friendly scoring presentation with shared scoring transactions."""
 import tkinter as tk
 from tkinter import ttk
-from . import dialogs
+from PIL import Image, ImageDraw, ImageFont, ImageTk
+from . import dialogs, overlay
 from .match import GARRISON
 from .artwork import objective_art, timeline_portrait
-from .theme import PANEL, families
-from .touch_service import ChoiceRow, choice_style, TouchUnitDialog
+from .theme import AMBER, CELL, DISPLAY_FONT, PANEL, SIDES, families
+from .touch_service import ChoiceRow, choice_style
+
+
+def portrait_tile(master, unit, system):
+    """Keep the check, painted slot and portrait on the same radio hit target."""
+    size = (238, 94)
+    if unit is GARRISON:
+        art = Image.new('RGB', size, CELL)
+        draw = ImageDraw.Draw(art)
+        for x in (89, 110, 131):
+            draw.rectangle((x, 27, x+17, 44), fill='#A29B8E')
+        draw.rectangle((89, 43, 148, 69), fill='#A29B8E')
+        draw.rectangle((112, 53, 125, 69), fill=CELL)
+    else:
+        source = timeline_portrait(system.image if system else unit.card.image, size, 0)
+        art = source.convert('RGB') if source else Image.new('RGB', size, CELL)
+        draw = ImageDraw.Draw(art)
+        draw.rounded_rectangle((4, 4, 62, 29), radius=3, fill=SIDES[unit.player])
+        draw.text((33, 16), f'P{unit.player+1}  {unit.slot:02d}', anchor='mm',
+                  font=ImageFont.truetype(str(DISPLAY_FONT), 15), fill=CELL)
+    draw.rounded_rectangle((207, 5, 232, 30), radius=4, fill=CELL, outline='#66706E')
+    normal = ImageTk.PhotoImage(art, master=master)
+    draw.rounded_rectangle((207, 5, 232, 30), radius=4, fill=AMBER)
+    draw.line((213, 17, 218, 22, 227, 12), fill=CELL, width=3)
+    return normal, ImageTk.PhotoImage(art, master=master)
 
 
 class TouchLineup(ttk.Frame):
@@ -29,14 +54,15 @@ class TouchLineup(ttk.Frame):
             child.destroy()
         self.buttons, self.photos = [], []
         for index, (unit, system) in enumerate(self.options):
+            normal, checked = portrait_tile(self, unit, system)
+            self.photos.extend((normal, checked))
             if unit is GARRISON:
-                photo, caption = None, 'Enemy Garrison\n1 HP · 2 VP'
+                caption = 'Enemy Garrison\n1 HP · 2 VP'
+            elif system:
+                caption = f'{system.name}\nRWS · HP {unit.remote_weapon_hp[system.number]}'
             else:
-                photo = self.app.photos.get(timeline_portrait, system.image if system else unit.card.image, (76, 88), 0)
-                name = system.name if system else unit.card.name
-                caption = f'  {unit.slot:02d} · {name}\n  P{unit.player+1}' + (' · RWS' if system else '')
-            self.photos.append(photo)
-            button = ttk.Radiobutton(self.tiles, image=photo or '', compound='left',
+                caption = f'{unit.card.name}\nHP {unit.hp}/{unit.card.hp}   ·   Energy {unit.energy}'
+            button = ttk.Radiobutton(self.tiles, image=(normal, 'selected', checked), compound='top',
                 text=caption,
                 variable=self.value, value=index, style='TouchScoreUnit.TRadiobutton',
                 command=lambda i=index: self.choose(i))
@@ -108,11 +134,10 @@ class TouchScoreDialog(dialogs.ScoreDialog):
         for kind in ('Primary', 'Quiet'):
             style.configure(f'TouchBay.{kind}.TButton', font=(heading, -16, 'bold'), padding=(12, 6))
 
-        self.title = self.workspace.caption(self.body, 'Record Victory Points')
-        self.title.pack(anchor='w', pady=(0, 10))
+        self.header.set_player(player, app.match.players[player])
         shell = ttk.Frame(self.body, style='Panel.TFrame', padding=10)
         shell.pack(fill='both', expand=True)
-        self.canvas = tk.Canvas(shell, background=PANEL, highlightthickness=0, width=910, height=650)
+        self.canvas = tk.Canvas(shell, background=PANEL, highlightthickness=0, width=900, height=400)
         scroll = ttk.Scrollbar(shell, command=self.canvas.yview)
         scroll.pack(side='right', fill='y')
         self.canvas.pack(fill='both', expand=True)
@@ -123,52 +148,64 @@ class TouchScoreDialog(dialogs.ScoreDialog):
         panel.bind('<Configure>', lambda e: self.canvas.configure(scrollregion=self.canvas.bbox('all')))
         self.window.bind('<MouseWheel>', lambda e: self.canvas.yview_scroll(-int(e.delta/120), 'units'))
         self.window.bind('<FocusIn>', self.reveal_focus, add='+')
-        identity = ttk.Frame(panel, style=f'Hangar{player}.TFrame', padding=12)
-        identity.pack(fill='x', pady=(0, 12))
-        ttk.Label(identity, text=app.match.players[player], style=f'Side{player}.TLabel').pack(side='left')
-        ttk.Label(identity, text=f'PLAYER {player+1}', style=f'SideMeta{player}.TLabel').pack(side='right')
-        self.reason_label = ttk.Label(panel, text='SCORING ACTION', compound='left', style='TouchScore.Panel.FieldLabel.TLabel')
-        self.reason_label.pack(anchor='w', pady=(0, 4))
+        self.reason_label = overlay.section(panel, 1, 'Scoring action')
         reasons = ttk.Frame(panel, style='PanelFill.TFrame')
         reasons.pack(fill='x', pady=(0, 12))
         reasons.columnconfigure(tuple(range(5)), weight=1, uniform='reason')
         for col, (key, label) in enumerate(self.REASON_LABELS.items()):
-            box = ttk.Frame(reasons, style='PanelFill.TFrame', height=56, width=1)
+            box = ttk.Frame(reasons, style='PanelFill.TFrame', height=48, width=1)
             box.grid(row=0, column=col, sticky='ew', padx=3)
             box.pack_propagate(False)
             ttk.Radiobutton(box, text='Adjust VP' if key == self.ADJUST_VP else label,
                 variable=self.reason, value=key, style='TouchScoreReason.TRadiobutton', command=self.update_reason).pack(fill='both', expand=True)
-        phase_row = ttk.Frame(panel, style='PanelFill.TFrame')
-        phase_row.pack(fill='x', pady=(0, 12))
-        ttk.Label(phase_row, text='PHASE', style='TouchScore.Panel.FieldLabel.TLabel').pack(side='left', padx=(0, 16))
-        ChoiceRow(phase_row, self, self.phase, range(1, app.match.phases+1)).pack(side='left', fill='x', expand=True)
         fields = ttk.Frame(panel, style='PanelFill.TFrame')
         fields.pack(fill='x')
         fields.columnconfigure(0, weight=1)
-        self.target_label = ttk.Label(fields, style='TouchScore.Panel.FieldLabel.TLabel')
+        self.target_label = ttk.Label(fields, style='OverlayHeading.TLabel')
         self.target_label.grid(row=0, column=0, sticky='w')
         self.targets = TouchLineup(fields, app)
-        self.targets.grid(row=1, column=0, sticky='ew', pady=(4, 12))
+        self.targets.grid(row=1, column=0, sticky='ew', pady=(0, 4))
+        self.maneuver = tk.BooleanVar(self.window, False)
+        self.maneuver_button = ttk.Checkbutton(fields, variable=self.maneuver, command=self.preview,
+            text='Rescue Maneuver · 1 Energy · TL 0 · Check Range 3 and line of sight',
+            style='TouchScore.Panel.TCheckbutton')
+        self.maneuver_button.grid(row=3, column=0, sticky='ew', pady=(0, 6), ipady=5)
         self.unpaid_tl = tk.StringVar(self.window, '0')
-        self.cost_row = ttk.Frame(fields, style='PanelFill.TFrame')
-        self.cost_row.grid(row=3, column=0, sticky='w')
-        ttk.Label(self.cost_row, text='Unpaid TL (0 if already paid)', style='TouchScore.PanelMuted.TLabel').pack(side='left')
-        from .touch_actions import Stepper
-        Stepper(self.cost_row, self.unpaid_tl, 0, 99).pack(side='left', padx=8)
         self.remote_defeat = ttk.Frame(fields, style='PanelFill.TFrame')
         self.remote_defeat.grid(row=2, column=0, sticky='ew')
-        self.points_label = ttk.Label(panel, text='VP ADJUSTMENT', style='TouchScore.Panel.FieldLabel.TLabel')
-        self.points_label.pack(anchor='w', pady=(8, 6))
-        amount = ttk.Frame(panel, style='PanelFill.TFrame')
-        amount.pack(fill='x', pady=(0, 12))
-        self.adjusters = []
+        split = ttk.Frame(panel, style='PanelFill.TFrame')
+        split.pack(fill='x', pady=(4, 10))
+        split.columnconfigure((0, 1), weight=1, uniform='score')
+        left = ttk.Frame(split, style='Panel.TFrame', padding=10)
+        left.grid(row=0, column=0, sticky='nsew', padx=(0, 5))
+        right = ttk.Frame(split, style='Panel.TFrame', padding=10)
+        right.grid(row=0, column=1, sticky='nsew', padx=(5, 0))
+        overlay.section(left, 2, 'Scoring phase')
+        ChoiceRow(left, self, self.phase, range(1, app.match.phases+1), stretch=True).pack(fill='x')
+        self.cost_row = ttk.Frame(left, style='PanelFill.TFrame')
+        ttk.Label(self.cost_row, text='Unpaid TL\n0 if already paid', style='TouchScore.PanelMuted.TLabel').pack(side='left')
+        from .touch_actions import Stepper
+        Stepper(self.cost_row, self.unpaid_tl, 0, 99).pack(side='right')
+        self.points_label = overlay.section(right, 3, 'Score preview')
+        projection = ttk.Frame(right, style='PanelFill.TFrame')
+        projection.pack(expand=True)
+        for col, label in ((0, 'CURRENT'), (2, 'NEW TOTAL')):
+            ttk.Label(projection, text=label, style='TouchScore.Panel.FieldLabel.TLabel').grid(row=0, column=col)
+        current = tk.Label(projection, background=PANEL, borderwidth=0)
+        current.grid(row=1, column=0)
+        self.total = app.match.total(player)
+        overlay.score(current, self.total, player)
+        self.delta = tk.Label(projection, font=(heading, -17, 'bold'), fg=AMBER, bg=PANEL)
+        self.delta.grid(row=1, column=1, padx=10)
+        self.projected = tk.Label(projection, background=PANEL, borderwidth=0)
+        self.projected.grid(row=1, column=2)
+        self.amount = amount = ttk.Frame(left, style='PanelFill.TFrame')
         for column, delta in ((0, -5), (1, -1), (3, 1), (4, 5)):
-            box = ttk.Frame(amount, style='PanelFill.TFrame', width=64, height=52)
+            box = ttk.Frame(amount, style='PanelFill.TFrame', width=55, height=52)
             box.grid(row=0, column=column, padx=4)
             box.pack_propagate(False)
             button = ttk.Button(box, text=f'{delta:+d}', style='TouchBayStep.TButton', command=lambda d=delta: self.adjust_points(d))
             button.pack(fill='both', expand=True)
-            self.adjusters.append(button)
         self.points_field = ttk.Entry(amount, textvariable=self.points, width=6, justify='center', style='TouchScore.TEntry', font=(mono, -24, 'bold'))
         self.points_field.grid(row=0, column=2, sticky='ns', padx=8)
         dialogs.touch_keyboard(self.points_field, 'Victory Points', numeric=True)
@@ -177,13 +214,49 @@ class TouchScoreDialog(dialogs.ScoreDialog):
         notes.pack(fill='x')
         dialogs.touch_keyboard(notes, 'Scoring Note')
         self.hint = ttk.Label(panel, style='TouchScore.PanelMuted.TLabel', wraplength=850)
-        self.hint.pack(fill='x', pady=(12, 4))
+        self.hint.pack(fill='x', pady=(4, 0))
         self.targets.bind('<<UnitSelected>>', self.set_target_points)
         self.record_button = self.buttons('Record VP', self.record)
+        self.reward_button = ttk.Button(self.footer, style='Overlay.TButton', command=lambda: self.record(reward=True))
+        self.summary = ttk.Label(self.footer, style='OverlaySummary.TLabel', wraplength=505)
+        self.summary.pack(side='left', padx=10)
+        for field in (self.points, self.phase, self.unpaid_tl):
+            field.trace_add('write', self.preview)
         self.update_reason()
-        self.show((980, 840))
+        self.show((980, self.preferred_height()))
 
-    buttons = TouchUnitDialog.buttons
+    def preferred_height(self):
+        return 870 if self.selected_reason() in self.UNIT_ACTIONS else 640
+
+    def preview(self, *_):
+        try:
+            points = int(self.points.get())
+        except ValueError:
+            points = None
+        unit, system = self.selected_target()
+        if self.reason.get() in self.UNIT_ACTIONS and unit is None:
+            points = None
+        delta = f'{points:+d} VP' if points is not None else '—'
+        self.delta.configure(text=f'{delta}\n→' if len(delta) < 11 else '→')
+        overlay.score(self.projected, self.total + points if points is not None else '--', self.player)
+        action = self.REASON_LABELS[self.reason.get()]
+        if unit:
+            action = system.name if system else unit.card.name
+        info = f'Phase {self.phase.get()}'
+        if self.reason.get() == dialogs.GARRISON_DEFEAT:
+            info += f'   ·   {self.unpaid_tl.get()} TL unpaid'
+        if self.reason.get() == dialogs.GARRISON_RESCUE and unit:
+            self.record_button.configure(text='Record Maneuver' if self.maneuver.get() else 'Record Rescue')
+            if self.maneuver.get():
+                info = '1 Energy · TL 0'
+                self.hint.configure(text='Rescue an allied Garrison within Range 3 and line of sight. No Timeline cost.')
+            else:
+                info += ' · 2 TL'
+                self.hint.configure(text='Rescue an adjacent allied Garrison for 2 TL.')
+        self.summary.configure(text=f'{action}   ·   {info}   ·   {delta}')
+
+    def record(self, *, reward=False):
+        super().record(reward=reward, maneuver=self.maneuver.get())
 
     def selected_reason(self):
         return self.reason.get()
@@ -192,19 +265,29 @@ class TouchScoreDialog(dialogs.ScoreDialog):
         super().update_reason()
         reason = self.selected_reason()
         if reason == dialogs.GARRISON_DEFEAT:
-            self.cost_row.grid()
+            self.cost_row.pack(fill='x', pady=(10, 0))
         else:
-            self.cost_row.grid_remove()
+            self.cost_row.pack_forget()
         editable = reason not in self.UNIT_ACTIONS
-        for button in self.adjusters:
-            button.state(['!disabled'] if editable else ['disabled'])
+        self.points_label.configure(text='Score preview')
         if editable:
+            self.amount.pack(pady=(12, 0))
             self.points.set('0')
-        title = 'Record Victory Points' if reason == self.ADJUST_VP else self.REASON_LABELS[reason]
-        for item in self.title.find_all():
-            if self.title.type(item) == 'text':
-                self.title.itemconfigure(item, text=title)
+        else:
+            self.amount.pack_forget()
+        title = 'Record Victory Points' if editable else self.REASON_LABELS[reason]
+        self.header.title = 'Garrison Defeat' if reason == dialogs.GARRISON_DEFEAT else title
+        self.header.draw()
         self.window.title(title)
+        if self.window.winfo_viewable():
+            from .window_placement import monitor_bounds
+            bounds = monitor_bounds(self.app.root)
+            limit = bounds[3]-bounds[1]-80 if bounds else self.window.winfo_screenheight()-80
+            height = min(self.preferred_height(), limit)
+            top = self.window.winfo_y() + (self.window.winfo_height()-height)//2
+            top = min(max(bounds[1] if bounds else 0, top), (bounds[1] if bounds else 0)+limit-height+10)
+            self.window.geometry(f'{self.window.winfo_width()}x{height}+{self.window.winfo_x()}+{top}')
+            self.canvas.yview_moveto(0)
 
     def adjust_points(self, delta):
         if self.selected_reason() in self.UNIT_ACTIONS:
@@ -219,13 +302,22 @@ class TouchScoreDialog(dialogs.ScoreDialog):
     def set_target_points(self, _event=None):
         # Original calculation includes selected deployed Remote Weapon Systems.
         super().set_target_points(_event)
+        unit, _ = self.selected_target()
+        reward = (self.app.match.rescue_reward(unit.id)
+                  if unit and self.selected_reason() == dialogs.GARRISON_RESCUE else "")
+        if unit and self.selected_reason() == dialogs.GARRISON_RESCUE and self.app.match.can_rescue_maneuver(unit.id):
+            self.maneuver_button.grid()
+        else:
+            self.maneuver.set(False)
+            self.maneuver_button.grid_remove()
+        self.preview()
+        if reward:
+            self.reward_button.configure(text=reward)
+            self.reward_button.pack(side='right', before=self.summary, padx=(8, 0), ipadx=6, ipady=3)
+        else:
+            self.reward_button.pack_forget()
         for child in self.remote_defeat.winfo_children():
             child.configure(style='TouchScore.Panel.TCheckbutton')
-        # Keep additions within the scrollable body instead of growing the window.
-        if self.window.winfo_viewable():
-            from .window_placement import monitor_bounds
-            bounds = monitor_bounds(self.app.root) or (0, 0, self.window.winfo_screenwidth(), self.window.winfo_screenheight())
-            self.window.geometry(f'{min(980, bounds[2]-bounds[0]-20)}x{min(840, bounds[3]-bounds[1]-80)}')
 
     def reveal_focus(self, event):
         widget = event.widget

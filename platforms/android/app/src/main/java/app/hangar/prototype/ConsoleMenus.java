@@ -23,9 +23,10 @@ final class ConsoleMenus {
     void score(int side, boolean goal) {
         ConsoleForm form = new ConsoleForm(host);
         Spinner player = form.choices("Scoring player",new String[]{host.playerName(0),host.playerName(1)},side);
-        EditText phase = form.number("Scoring Phase",phase(),1,phases());
+        java.util.function.IntSupplier phase = form.segments("Scoring phase",phases(),phase());
         int min = Integer.MIN_VALUE;
-        EditText points = form.number("Victory Points",1,min,Integer.MAX_VALUE);
+        EditText points = form.number("Victory Points",1,min,Integer.MAX_VALUE,true);
+        form.projection(side,player,points,0);
         EditText note = form.text(goal ? "Note (optional)" : "Reason","");
         form.show(goal ? "Scenario Goal" : "Adjust VP","Record points",() -> {
             int vp = form.value(points,min,Integer.MAX_VALUE);
@@ -33,7 +34,7 @@ final class ConsoleMenus {
             if (vp == 0 || (!goal && reason.isEmpty())) throw new IllegalArgumentException("Enter a nonzero score and a reason.");
             if (goal) reason = reason.isEmpty() ? "Scenario goal" : "Scenario goal · " + reason;
             int owner = player.getSelectedItemPosition();
-            boolean saved = host.save("score",owner,form.value(phase,1,phases()),vp,reason);
+            boolean saved = host.save("score",owner,phase.getAsInt(),vp,reason);
             if (goal && saved && vp>0) host.goalEffect(owner,vp);
             return saved;
         });
@@ -48,10 +49,32 @@ final class ConsoleMenus {
             lines[i] = host.playerName(integer(s,"player")) + "   " + (points > 0 ? "+" : "") + points
                     + " VP   ·   Phase " + s.get("phase") + "\n" + s.get("reason");
         }
-        AlertDialog.Builder d = dialog("VP History");
-        if (lines.length == 0) d.setMessage("No points recorded yet.");
-        else d.setItems(lines,null);
-        d.setPositiveButton("Close",null).show();
+        ConsoleForm form = new ConsoleForm(host);
+        totals(form);
+        form.section("Scoring history");
+        if (lines.length==0) form.label("No points recorded yet.");
+        for (String line : lines) {
+            TextView entry = form.label(line);
+            ConsoleSkin.panel(entry,ConsoleSkin.WELL);
+            entry.setPadding(host.dp(12),host.dp(8),host.dp(12),host.dp(8));
+        }
+        dialog("Victory Point History").setView(form.scroll).setNegativeButton("Close",null).show();
+    }
+
+    private void totals(ConsoleForm form) {
+        LinearLayout row = form.row();
+        for (int side=0;side<2;side++) {
+            LinearLayout well = new LinearLayout(host);
+            well.setOrientation(LinearLayout.VERTICAL);
+            well.setGravity(Gravity.CENTER);
+            well.setBackground(CardPanel.playerPlate(host,side));
+            well.setPadding(host.dp(10),host.dp(9),host.dp(10),host.dp(9));
+            well.addView(ConsoleSkin.title(host,"P"+(side+1)+"   |   "+host.playerName(side),15));
+            VictoryPoints total = new VictoryPoints(host);
+            total.setText(String.format(java.util.Locale.ROOT,"%02d",host.match().callAttr("total",side).toInt()));
+            well.addView(total,host.dp(94),host.dp(76));
+            row.addView(well,new LinearLayout.LayoutParams(0,-2,1));
+        }
     }
 
     void matchMenu() {
@@ -93,22 +116,23 @@ final class ConsoleMenus {
 
     private void clock() {
         ConsoleForm form = new ConsoleForm(host);
-        EditText phase = form.number("Phase",phase(),1,phases());
-        EditText round = form.number("Round",integer(host.match(),"round"),1,10);
-        form.show("Jump to Phase and round","Jump",() -> host.save("cursor",form.value(phase,1,phases()),form.value(round,1,10)));
+        java.util.function.IntSupplier phase = form.segments("Phase",phases(),phase());
+        java.util.function.IntSupplier round = form.segments("Round",10,integer(host.match(),"round"));
+        form.show("Jump to phase and round","Set current",() -> host.save("cursor",phase.getAsInt(),round.getAsInt()));
     }
 
     void finish() {
         int a = host.match().callAttr("total",0).toInt(), b = host.match().callAttr("total",1).toInt();
-        String title = host.playerName(0) + "  " + a + "   ·   " + host.playerName(1) + "  " + b;
-        AlertDialog.Builder d = dialog(title).setNegativeButton("Cancel",null);
+        ConsoleForm form = new ConsoleForm(host);
+        totals(form);
+        AlertDialog.Builder d = dialog("Finish match").setView(form.scroll).setNegativeButton("Cancel",null);
         if (a == b) {
-            d.setMessage("Tied game. Which player acted last?")
-                    .setNeutralButton(host.playerName(0),(dlg,w) -> host.save("finish",0))
+            form.label("Tied game. Which player acted last?");
+            d.setNeutralButton(host.playerName(0),(dlg,w) -> host.save("finish",0))
                     .setPositiveButton(host.playerName(1),(dlg,w) -> host.save("finish",1));
         } else {
-            d.setMessage("Finish the match with " + host.playerName(a > b ? 0 : 1) + " as the winner?")
-                    .setPositiveButton("Finish match",(dlg,w) -> host.save("finish",-1));
+            form.label("Finish the match with " + host.playerName(a > b ? 0 : 1) + " as the winner?");
+            d.setPositiveButton("Finish match",(dlg,w) -> host.save("finish",-1));
         }
         d.show();
     }
@@ -127,6 +151,7 @@ final class ConsoleMenus {
         PyObject u=host.unit();
         int id=host.selectedId();
         ConsoleForm f=new ConsoleForm(host);
+        f.player(host.owner());
         TokenSchedule schedule=new TokenSchedule(f,u);
         f.show("Schedule " + u.get("label"),"Move token",() -> {
             int[] to=schedule.values();return host.save("schedule",id,to[0],to[1],to[2]);

@@ -1,7 +1,10 @@
 import json
-from dataclasses import asdict, dataclass, field
+from secrets import randbelow
+from dataclasses import asdict, dataclass, field, replace
 
+from .activation import Activation, ANNIHILATE, COMMANDS, CHECKMATE, LONG_RANGE, SATURATED
 from .catalog import ROUNDS, Card, UnitForm
+from .decks import FACTIONS, PlayerDeck
 from .attacks import MAX_DICE, critical_bonus, critical_threshold, die_result, roll_effect
 
 
@@ -20,6 +23,10 @@ UNIT_DEFEAT = "Unit defeat"
 GARRISON_DEFEAT = "Garrison defeat"
 GARRISON_RESCUE = "Garrison rescue"
 GARRISON_POINTS = 2
+RESCUE_MANEUVER = "Rescue Maneuver"
+MINE_CLUSTER = "Mine Cluster"
+THRUSTERS = "Mine Pack Thrusters"
+MINE_REMOVED = "Mine removed"
 
 
 @dataclass(frozen=True)
@@ -101,8 +108,29 @@ class TargetResult:
     damage: CombatDamage
     lethal: bool
     can_escape: bool
-    disarm: bool
+    status: str
     summary: str
+
+
+@dataclass(frozen=True)
+class DamageResponse:
+    hint: str = ""
+    tokens: tuple[int, ...] = ()
+    draw: bool = False
+    slow_target: int = 0
+
+    @property
+    def label(self):
+        if self.slow_target:
+            return "Apply + Slow · 1 Energy"
+        if self.tokens:
+            return "Apply + Stunning Shot"
+        return "Apply + Draw 1" if self.draw else ""
+
+    def validate(self):
+        if not self.label:
+            raise ValueError("This after-damage Response is unavailable.")
+        return self
 
 
 def combat_damage(hits, modifier, shields, fractured=False, weapon_bonus=0):
@@ -116,8 +144,8 @@ def combat_damage(hits, modifier, shields, fractured=False, weapon_bonus=0):
 
 
 
-def preview_damage(target, hits, modifier, weapon_bonus=0, destroy=""):
-    shields = target.shield_active - int(destroy == "shield_active")
+def preview_damage(target, hits, modifier, weapon_bonus=0, destroy="", *, deactivate_shields=False):
+    shields = 0 if deactivate_shields else target.shield_active - int(destroy == "shield_active")
     return combat_damage(hits, modifier, shields, "Fracture" in target.statuses, weapon_bonus)
 
 
@@ -145,6 +173,11 @@ class Unit:
     disabled: bool = False
     # Snapshot the actual starting card, including its printed stats, across a transformation.
     original_card: Card | None = None
+    mines_deployed: int = 0
+
+    @property
+    def mine_supply(self):
+        return 6 - self.mines_deployed
 
     @property
     def can_escape(self):
@@ -237,6 +270,10 @@ class Match:
     scenario_id: str | None = None
 
     pending_attack: dict | None = None
+    # Remaining after-damage Responses by roster ID, with the eligible target keys.
+    responses: dict[str, list[str]] = field(default_factory=dict)
+    activation: Activation | None = None
+    decks: list[PlayerDeck] = field(default_factory=lambda: [PlayerDeck(), PlayerDeck()])
 
     @classmethod
     def new(cls, players, scenario, phases, rosters, catalog, *, scenario_id=None):
@@ -264,6 +301,12 @@ class Match:
 
     def to_json(self):
         payload = asdict(self)
+        if not any(deck.cards for deck in self.decks):
+            del payload["decks"]
+        if self.activation is None:
+            del payload["activation"]
+        if not self.responses:
+            del payload["responses"]
         if self.pending_attack is None:
             del payload['pending_attack']
         if self.scenario_id is None:
@@ -271,6 +314,8 @@ class Match:
         for unit in payload["units"]:
             if unit["original_card"] is None:
                 del unit["original_card"]
+            if not unit["mines_deployed"]:
+                del unit["mines_deployed"]
             if not unit["disabled"]:
                 del unit["disabled"]
             if unit["shield_slots"] is None:
@@ -284,6 +329,10 @@ class Match:
     @classmethod
     def from_json(cls, payload):
         data = json.loads(payload)
+        if data.get("activation"):
+            data["activation"] = Activation(**data["activation"])
+        if "decks" in data:
+            data["decks"] = [PlayerDeck(**deck) for deck in data["decks"]]
         units = []
         for record in data.pop("units"):
             record["card"] = Card(**record["card"])
@@ -365,6 +414,8 @@ class Match:
             unit.deploy()
         else:
             unit.deployed = False
+            if self.active_id == unit_id:
+                self.activation = None
             unit.remote_weapon_hp.clear()
         unit.statuses = [status for status in STATUS_EFFECTS if status in statuses]
         unit.note = note.strip()
@@ -378,6 +429,267 @@ class Match:
         if status in STATUS_EFFECTS and status in statuses:
             statuses.remove(status)
 
+    @property
+    def active_id(self):
+        return self.activation.unit_id if self.activation else 0
+
+    @property
+    def activation_label(self):
+        if not self.activation:
+            return ""
+        actor = self.unit(self.active_id)
+        bonus = self.activation.summary(self.rescue_count(actor.player))
+        if actor.card.number == "DX01-U10":
+            bonus = f"Mines · {actor.mine_supply}/6 in supply · {actor.mines_deployed} deployed"
+        if actor.card.number == "DX01-U01" and not bonus and self.activation_command(actor.id):
+            bonus = "Federation Icon · Ally Move 2 within 4 hexes"
+        extra = self.extra_attack(actor.id, "Rex Claws")
+        if extra:
+            bonus = " · ".join(filter(None, (extra, bonus)))
+        label = f"ACTIVE  P{actor.player + 1}  {actor.label}"
+        return f"{label}  ·  {bonus}" if bonus else label
+
+    def toggle_activation(self, unit_id):
+        """Opt in, hand off, or return to manual play in a single undoable edit."""
+        if self.pending_attack:
+            raise ValueError("Resolve or undo the declared attack before changing activations.")
+        unit = self.unit(unit_id)
+        self._require_deployed_action(unit)
+        self.responses.clear()
+        if self.active_id == unit_id:
+            self.activation = None
+            return
+        self.activation = Activation(unit_id)
+        # The manual + control also acquires a Shield when none are spent.
+        if unit.shield_spent:
+            self.adjust_shields(unit, 1)
+
+    def preferred_actor(self, player, selected):
+        if self.activation:
+            actor = self.unit(self.active_id)
+            if actor.player == player and actor.operational:
+                return actor.id
+        return selected
+
+    def rescue_notice(self, unit_id):
+        if self.active_id == unit_id and self.unit(unit_id).card.number == "DX01-U05":
+            return "Attitude Control Vernier · Ball may Move 2"
+        return ""
+
+    def rescue_reward(self, unit_id):
+        if not self.activation or unit_id != self.active_id or self.pending_attack:
+            return ""
+        unit = self.unit(unit_id)
+        if unit.card.number == "ST01-U01":
+            return "Rescue + 1 Energy"
+        if unit.card.number == "EX01-U02" and unit.shield_active + unit.shield_spent < 8:
+            return "Rescue + 1 Shield"
+        return ""
+
+    def can_rescue_maneuver(self, unit_id):
+        if not self.activation or unit_id != self.active_id or self.pending_attack or self.winner is not None:
+            return False
+        actor = self.unit(unit_id)
+        return (actor.card.number == "EX01-U02" and actor.operational and actor.energy >= 1
+                and not self.command_used(unit_id, RESCUE_MANEUVER))
+
+    def status_command(self, unit_id):
+        command = self.activation_command(unit_id)
+        if command and command.status and not self.command_used(unit_id, command.name):
+            return command
+
+    def repeat_weapon(self, unit_id):
+        return self.activation.repeat_weapon if self.activation and self.active_id == unit_id else ""
+
+    def extra_attack(self, unit_id, weapon):
+        if not self.activation or unit_id != self.active_id or self.pending_attack:
+            return ""
+        actor = self.unit(unit_id)
+        if self.repeat_weapon(unit_id) == weapon and weapon:
+            return "Repeat · TL 0"
+        if (actor.card.number == "ST01-U03" and weapon == "Rex Claws" and self.activation.tail_blade
+                and actor.energy and ANNIHILATE not in self.activation.used):
+            return "Annihilate · 1 Energy · TL 0"
+        return ""
+
+    def _status_target(self, actor, command, target_id):
+        if not command or not target_id:
+            raise ValueError("Choose an enemy unit for this Command.")
+        target = self._enemy(actor, target_id)
+        if command.status in target.statuses:
+            raise ValueError(f"That unit already has {command.status}.")
+        return target
+
+    def command_used(self, unit_id, name):
+        return self.activation is not None and self.active_id == unit_id and name in self.activation.used
+
+    def check_command(self, unit_id, name):
+        if self.activation:
+            if self.active_id != unit_id:
+                raise ValueError("Activate this unit or end activation tracking before using its Command.")
+            self.activation.check(name)
+
+    def record_command(self, unit_id, name):
+        if self.activation:
+            self.check_command(unit_id, name)
+            self.responses.clear()
+            self.activation.used.append(name)
+            self.activation.repeat_weapon = ""
+
+    def mine_choices(self, unit_id):
+        """One tap per Command or mine removed independently at the table."""
+        unit = self.unit(unit_id)
+        if (unit.card.number != "DX01-U10" or not unit.operational or self.winner is not None
+                or self.pending_attack or not self.activation):
+            return []
+        choices = []
+        if unit.mines_deployed:
+            choices.append((MINE_REMOVED, 1, "Mine removed · +1 supply"))
+        if self.active_id != unit_id:
+            return choices
+        if unit.energy and not self.command_used(unit_id, MINE_CLUSTER):
+            for n in range(1, min(2, unit.mine_supply) + 1):
+                choices.append((MINE_CLUSTER, n, f"Place {n} · 1 Energy"))
+        if unit.mines_deployed and not self.command_used(unit_id, THRUSTERS):
+            choices.extend((THRUSTERS, n, f"Return {n}" if n else "Move only")
+                           for n in range(unit.mines_deployed + 1))
+        return choices
+
+    def use_mines(self, unit_id, command, count):
+        if type(count) is not int or not any((command, count) == (name, n)
+                                             for name, n, _ in self.mine_choices(unit_id)):
+            raise ValueError("Check the active Minelayer, unused Commands, Energy and mine supply.")
+        actor = self.unit(unit_id)
+        if command == MINE_REMOVED:
+            # Token removed at the table, independent of either Command.
+            actor.mines_deployed -= 1
+            return
+        self.record_command(unit_id, command)
+        if command == MINE_CLUSTER:
+            actor.energy -= 1
+            actor.mines_deployed += count
+        else:
+            actor.mines_deployed -= count
+
+    def challenge_choices(self, attacker, ids):
+        """Potential swaps. Players check Range 2, sight and the physical swap."""
+        if not ids or attacker != self.active_id or self.pending_attack or self.winner is not None:
+            return []
+        actor = self.unit(attacker)
+        if not actor.operational or actor.card.number == "EX01-U01":
+            return []
+        defenders = [u for u in self.units if u.player != actor.player and u.operational]
+        return [(ally.id, gm.id, f"{gm.label} for {ally.label}") for ally in defenders
+                if ally.id in ids and not ally.card.is_carrier
+                for gm in defenders if gm.card.number == "DX01-U04" and gm.id not in ids]
+
+    def challenged_targets(self, attacker, targets, challenges):
+        if not challenges:
+            return targets
+        legal = {(ally, gm) for ally, gm, _ in self.challenge_choices(attacker, [t.id for t in targets])}
+        swaps = {}
+        for pair in challenges:
+            if (not isinstance(pair, (tuple, list)) or len(pair) != 2
+                    or any(type(uid) is not int for uid in pair) or tuple(pair) not in legal
+                    or pair[0] in swaps or pair[1] in swaps.values()):
+                raise ValueError("Choose a defending ally and an unused non-defending GM for Challenge.")
+            swaps[pair[0]] = pair[1]
+        return [self.unit(swaps[t.id]) if t.id in swaps else t for t in targets]
+
+    def guard_choices(self):
+        attack = self.pending_attack
+        if (not attack or attack["values"] is None or attack["finalized"] or attack.get("extra_roll")
+                or self.winner is not None or attack["attacker"] != self.active_id):
+            return []
+        choices = []
+        for _, uid in attack.get("challenges", []):
+            gm = self.unit(uid)
+            if (gm.operational and gm.card.number == "DX01-U04" and gm.energy > 0
+                    and gm.shield_active + gm.shield_spent < 8 and uid not in attack.get("guards", [])
+                    and not self.responses_blocked(gm.player)):
+                choices.append((uid, f"{gm.label} · Guard · 1 Energy → +1 Shield"))
+        return choices
+
+    def guard(self, unit_id):
+        if unit_id not in [uid for uid, _ in self.guard_choices()]:
+            raise ValueError("Guard requires a GM that challenged this attack, 1 Energy and room for a Shield.")
+        cycle_upgrade(self, unit_id, "shields")
+        self.unit(unit_id).energy -= 1
+        self.pending_attack.setdefault("guards", []).append(unit_id)
+        self._attack_continuation = True
+
+    def _open_responses(self, garrison_defeated):
+        # Preserve triggers even when the attacked ally fell. Damage may only
+        # be assigned to surviving targets. Capture Unicorn before clearing the roll.
+        self.responses.clear()
+        p = self.pending_attack
+        if not p or self.active_id != p["attacker"]:
+            return
+        actor = self.unit(self.active_id)
+        ids = p.get("targets", [p["target"]])
+        for unit in self.units:
+            if not unit.operational or self.responses_blocked(unit.player):
+                continue
+            if (unit.card.number == "DX01-U11" and unit.player == actor.player and unit.id != actor.id):
+                self.responses[str(unit.id)] = [str(uid) for uid in ids if uid or not garrison_defeated]
+            if (unit.card.number == "DX01-U08" and unit.player != actor.player and unit.energy
+                    and any(uid != unit.id for uid in ids)):
+                self.responses[str(unit.id)] = [str(actor.id)]
+
+    def response_targets(self, unit_id):
+        if not self.activation or self.winner is not None or self.pending_attack:
+            return []
+        unit = self.unit(unit_id)
+        if not unit.operational or (unit.card.number == "DX01-U08" and not unit.energy):
+            return []
+        return [key for key in self.responses.get(str(unit_id), [])
+                if key == "0" or self.unit(int(key)).operational]
+
+    def response_units(self):
+        if not self.responses or not self.activation:
+            return []
+        return sorted((u for u in self.units if self.response_targets(u.id)),
+                      key=lambda u: u.player != self.unit(self.active_id).player)
+
+    def consume_response(self, unit_id, removed_garrison):
+        # Starting defending-side Responses closes the attacking side's window.
+        responder = self.unit(unit_id)
+        defending = responder.player != self.unit(self.active_id).player
+        self.responses = {key: [t for t in ids if not removed_garrison or t != "0"]
+                          for key, ids in self.responses.items() if key != str(unit_id)
+                          and (not defending or self.unit(int(key)).player == responder.player)}
+
+    def _prune_responses(self):
+        self.responses = {str(u.id): self.response_targets(u.id) for u in self.response_units()}
+
+    def activation_command(self, unit_id):
+        if not self.activation or self.active_id != unit_id:
+            return None
+        actor = self.unit(unit_id)
+        if actor.card.number == "DX01-U01" and not any(
+                ally.player == actor.player and ally.id != unit_id and ally.operational
+                and not ally.card.is_carrier and ally.card.number in FACTIONS["Earth Federation"]
+                for ally in self.units):
+            return None
+        return COMMANDS.get(actor.card.number)
+
+    def use_command(self, unit_id, name, target_id=None):
+        command = self.activation_command(unit_id)
+        if not command or name != command.name:
+            raise ValueError("Activate the unit to use this Command.")
+        if self.pending_attack:
+            raise ValueError("Resolve or undo the declared attack first.")
+        actor = self.unit(unit_id)
+        self._require_deployed_action(actor)
+        if actor.energy < command.energy:
+            raise ValueError(f"{name} requires {command.energy} Energy.")
+        if command.status:
+            target = self._status_target(actor, command, target_id)
+        self.record_command(unit_id, name)
+        actor.energy -= command.energy
+        if command.status:
+            self.adjust_unit_counter(target.id, command.status, 1)
+
     def deploy_unit(self, unit_id):
         if self.winner is None:
             self.unit(unit_id).deploy()
@@ -386,7 +698,9 @@ class Match:
         unit = self._remote_weapon_parent(unit_id, weapon)
         if unit.hp == 0:
             raise ValueError("The parent unit needs HP to deploy its Remote Weapon System.")
-        unit.remote_weapon_hp.setdefault(weapon.number, weapon.hp)
+        if weapon.number not in unit.remote_weapon_hp:
+            self.record_command(unit_id, weapon.name + " Direct")
+            unit.remote_weapon_hp[weapon.number] = weapon.hp
 
     def adjust_remote_weapon_hp(self, unit_id, weapon, delta):
         unit = self._remote_weapon_parent(unit_id, weapon)
@@ -424,6 +738,7 @@ class Match:
     def energize_unit(self, unit_id):
         unit = self.unit(unit_id)
         self._require_deployed_action(unit)
+        self.responses.clear()
         self._advance_token(unit, 2)
         unit.energy += 1
 
@@ -431,12 +746,14 @@ class Match:
         unit = self.unit(unit_id)
         if self.winner is not None or unit.deployed:
             raise ValueError("Choose a Reserve unit in an active match.")
+        self.responses.clear()
         self._advance_token(unit, 2)
         unit.energy += 1
 
     def dash_unit(self, unit_id):
         unit = self.unit(unit_id)
         self._require_deployed_action(unit)
+        self.responses.clear()
         self._advance_token(unit, 2)
 
     def consume_disarm(self, attacker_id):
@@ -469,8 +786,33 @@ class Match:
                 raise ValueError("Choose an enemy target.")
         return target
 
+    def attack_modifiers(self, actor, weapon, targets, *, entrenched=False, spend=False, firing_line=False,
+                         use_status=False, challenges=()):
+        active = self.activation if self.active_id == actor.id else None
+        if firing_line and (not active or actor.card.number != "PA01-U02"):
+            raise ValueError("Firing Line requires the active In Position Guncannon.")
+        if use_status:
+            command = self.status_command(actor.id)
+            target = self._status_target(actor, command, targets[0].id if len(targets) == 1 else None)
+            # Preview the status before evaluating Exploit Weakness, without mutating the target.
+            targets = [replace(target, statuses=[*target.statuses, command.status])]
+        targets = self.challenged_targets(actor.id, targets, challenges)
+        bonus = weapon.modifiers(targets, attacker=actor, entrenched=entrenched, spend=spend,
+                                 commands=active.used if active else ())
+        if not active:
+            return bonus
+        strength, accuracy, note = active.bonuses(weapon, self.rescue_count(actor.player))
+        if use_status:
+            bonus = replace(bonus, energy=bonus.energy + command.energy)
+            note = f"{command.name} · {command.status}"
+        if firing_line:
+            strength, accuracy, note = 1, 1, "Firing Line +1 STR / +1 ACC"
+        return replace(bonus, strength=bonus.strength + strength, accuracy=accuracy,
+                       summary="  ·  ".join(filter(None, (bonus.summary, note))))
+
     def declare_attack(self, attacker_id, target_id, weapon, count, accuracy, *, terrain=None,
-                       entrenched=False, spend=False):
+                       entrenched=False, spend=False, firing_line=False,
+                       use_status=False, extra=False, challenges=()):
         """Count includes upgrades and manual adjustments, before conditional Strength.
         Accuracy is the editable total including the printed weapon modifier.
         """
@@ -484,7 +826,15 @@ class Match:
         targets = [self._enemy(actor, uid) for uid in ids]
         if len(set(ids)) != len(ids):
             raise ValueError("Each enemy can only be targeted once.")
-        bonus = weapon.modifiers(targets, entrenched=entrenched, spend=spend)
+        if extra and not self.extra_attack(actor.id, weapon.name):
+            raise ValueError("This additional attack is unavailable.")
+        repeat = extra and self.repeat_weapon(actor.id) == weapon.name
+        annihilate = extra and not repeat
+        bonus = self.attack_modifiers(actor, weapon, targets, entrenched=entrenched, spend=spend,
+                                      firing_line=firing_line, use_status=use_status, challenges=challenges)
+        final_ids = [t.id for t in self.challenged_targets(actor.id, targets, challenges)]
+        if annihilate:
+            bonus = replace(bonus, energy=bonus.energy + 1)
         if actor.energy < bonus.energy:
             if weapon.target_mode == "saturated":
                 raise ValueError("Saturated Fire requires 1 Energy for the additional target.")
@@ -494,21 +844,94 @@ class Match:
             raise ValueError("Check terrain Accuracy for each target.")
         terrain = [whole_number(n, "Terrain Accuracy", -99, 99) for n in terrain]
         count = whole_number(whole_number(count, "Dice count") + bonus.strength, "Dice count", 0, MAX_DICE)
-        accuracy = whole_number(accuracy, "Accuracy", -99, 99)
+        accuracy = whole_number(whole_number(accuracy, "Accuracy") + bonus.accuracy, "Accuracy", -99, 99)
         if len(ids) == 1:
             accuracy = whole_number(accuracy + terrain[0], "Accuracy", -99, 99)
-        self._advance_token(actor, weapon.timeline)
+        # All choices are validated before applying the pre-attack Command.
+        if use_status:
+            command = self.status_command(actor.id)
+            self.record_command(actor.id, command.name)
+            self.adjust_unit_counter(ids[0], command.status, 1)
+        ids = final_ids
+        self.responses.clear()
+        if annihilate:
+            self.record_command(actor.id, ANNIHILATE)
+        if not extra:
+            self._advance_token(actor, weapon.timeline)  # Free attacks leave the stack untouched.
+        if self.activation:
+            self.activation.repeat_weapon = ""
         actor.energy -= bonus.energy
+        if self.active_id == actor.id and bonus.energy:
+            if weapon.energy_option == "long_range":
+                self.activation.record(LONG_RANGE)
+            elif weapon.target_mode == "saturated":
+                self.activation.record(SATURATED)
         # Keep the primary target key for older single-target saves and tray launchers.
         self.pending_attack = dict(attacker=actor.id, target=ids[0], weapon=weapon.name,
                                    count=count, accuracy=accuracy, values=None,
                                    disarmed="Disarm" in actor.statuses, finalized=False)
+        if challenges:
+            self.pending_attack["challenges"] = [list(pair) for pair in challenges]
+        if repeat:
+            self.pending_attack["repeat"] = True
         if len(ids) > 1:
             self.pending_attack.update(targets=ids, terrain=terrain)
 
     def attack_effect(self):
         p = self.pending_attack
-        return roll_effect(self.unit(p["attacker"]).card.number if p else None, p)
+        effect = roll_effect(self.unit(p["attacker"]).card.number if p else None, p)
+        if p and effect.repeat and self.active_id == p["attacker"]:
+            effect = replace(effect, reminder="After damage · Repeat available at TL 0")
+        if p and p["values"] is not None and self.command_used(p["attacker"], CHECKMATE):
+            return replace(effect, destroy=True)
+        return effect
+
+    def responses_blocked(self, player):
+        """Newtype Destroyer applies only while the enemy Unicorn is involved."""
+        p = self.pending_attack
+        if not p:
+            return False
+        involved = [p["attacker"], *p.get("targets", [p["target"]])]
+        return any(u.player != player and u.card.number == "EX01-U01" and u.id in involved
+                   for u in self.units)
+
+    def attack_can_escape(self, target):
+        return target is not GARRISON and target.can_escape and not self.responses_blocked(target.player)
+
+    def attack_defeat_summary(self, target):
+        if target.can_escape and not self.attack_can_escape(target):
+            return f"Newtype Destroyer · No Escape · Defeat +{target.card.vp} VP"
+        return target.defeat_summary
+
+    def roll_extra_dice(self, values, accuracy):
+        # Critical effects come after player rerolls. Keep these faces separate so they
+        # cannot trigger the same critical again or be rerolled on a resume.
+        p = self.pending_attack
+        count = self.attack_effect().extra_dice
+        if not count or p.get("extra_roll") or list(values) != p["values"]:
+            raise ValueError("Reopen the settled roll to resolve the critical effect.")
+        p["accuracy"] = whole_number(accuracy, "Accuracy", -99, 99)
+        p["extra_roll"] = [randbelow(10) + 1 for _ in range(count)]
+        self._attack_continuation = True
+
+    def extra_hits(self):
+        p = self.pending_attack
+        if not p or not p.get("extra_roll"):
+            return 0
+        return sum(die_result(face, p["accuracy"]) != "miss" for face in p["extra_roll"])
+
+    def attack_notice(self):
+        p = self.pending_attack
+        if not p or p.get("targets"):
+            return ""
+        if p.get("extra_roll"):
+            faces = ", ".join(map(str, p["extra_roll"]))
+            return f"Extra dice [{faces}] · {self.extra_hits()} additional hits"
+        return self.attack_effect().notice(self.attack_target(p["target"]))
+
+    def preview_attack_damage(self, target, hits, modifier, weapon_bonus=0, destroy=""):
+        return preview_damage(target, hits, modifier, weapon_bonus + self.extra_hits(), destroy,
+                              deactivate_shields=self.attack_effect().deactivate_shields)
 
     def destroy_choices(self):
         p = self.pending_attack
@@ -536,7 +959,7 @@ class Match:
 
     def save_attack_roll(self, values, accuracy, *, resolve_disarm=False, destroy=""):
         attack = self.pending_attack
-        if not attack or attack["finalized"] or len(values) != attack["count"]:
+        if not attack or attack["finalized"] or attack.get("extra_roll") or len(values) != attack["count"]:
             raise ValueError("This roll does not match the declared attack.")
         values = [whole_number(v, "Die", 1, 10) for v in values]
         accuracy = whole_number(accuracy, "Accuracy", -99, 99)
@@ -553,11 +976,12 @@ class Match:
     def offers_newtype_reflexes(self):
         """The tray can offer this response once, even if Disarm is pending."""
         attack = self.pending_attack
-        if (not attack or attack["finalized"] or attack.get("reflexes_used")
+        if (not attack or attack["finalized"] or attack.get("reflexes_used") or attack.get("guards")
                 or attack["count"] < 2):
             return False
         actor = self.unit(attack["attacker"])
-        return actor.card.number == "DX01-U01" and actor.operational and actor.energy >= 1
+        return (actor.card.number == "DX01-U01" and actor.operational and actor.energy >= 1
+                and not self.responses_blocked(actor.player))
 
     def use_newtype_reflexes(self, indices, accuracy):
         attack = self.pending_attack
@@ -593,8 +1017,8 @@ class Match:
         if p["finalized"] and (accuracy != p["accuracy"] or terrain != p["terrain"]):
             raise ValueError("Accuracy is locked after Disarm.")
         number, values = actor.card.number, p["values"]
-        bonus = critical_bonus(number, weapon, values, p["disarmed"])
-        disarm = self.attack_effect().status == "Disarm"
+        bonus = critical_bonus(number, weapon, values, p["disarmed"], attacker=actor)
+        status = self.attack_effect().status
         rows = []
         for uid, offset, modifier in zip(ids, terrain, modifiers):
             target = self._enemy(actor, uid)
@@ -602,24 +1026,77 @@ class Match:
             hits = sum(die_result(face, effective, number) != "miss" for face in values)
             result = combat_damage(hits, modifier, target.shield_active, "Fracture" in target.statuses, bonus)
             lethal = 0 < result.damage and result.damage >= target.hp
-            inflict = disarm and target is not GARRISON
+            inflict = status if target is not GARRISON else ""
             summary = f"{hits} {'hit' if hits == 1 else 'hits'} · ACC {effective:+d}"
             if bonus:
                 summary += f" · Critical +{bonus}"
             if inflict:
-                summary += " · Disarm"
+                summary += " · Fracture after damage" if inflict == "Fracture" else f" · {inflict}"
             if result.fracture_bonus:
                 summary += " · Fracture +3"
             summary += f" · Shields −{result.blocked} · {result.damage} damage"
             if lethal:
-                summary += " · " + ("Remove Garrison · +2 VP" if target is GARRISON else target.defeat_summary)
+                summary += " · " + ("Remove Garrison · +2 VP" if target is GARRISON else self.attack_defeat_summary(target))
             else:
                 summary += f" · {target.hp - result.damage} HP left"
             rows.append(TargetResult(uid, hits, effective, result, lethal,
-                                     lethal and target is not GARRISON and target.can_escape, inflict, summary))
+                                     lethal and self.attack_can_escape(target), inflict, summary))
         return rows
 
-    def resolve_targets(self, weapon, accuracy, terrain, modifiers, *, escape_form=None):
+    def damage_response(self, rows=(), *, lethal=False):
+        """Check the final preview while all declared targets still exist."""
+        attack = self.pending_attack
+        if (not attack or attack["attacker"] != self.active_id or attack["values"] is None
+                or self.winner is not None or (attack["disarmed"] and not attack["finalized"])):
+            return DamageResponse()
+        actor = self.unit(self.active_id)
+        if not actor.operational or self.responses_blocked(actor.player):
+            return DamageResponse()
+        if actor.card.number == "PA01-U03":
+            if len({row.target_id for row in rows if row.damage.damage > 0}) < 2:
+                return DamageResponse()
+            deck = self.decks[actor.player]
+            if not deck.locked:
+                return DamageResponse(hint="Crowd Control · You may draw 1 from your physical deck.")
+            if not deck.pile:
+                return DamageResponse(hint="Crowd Control · Deck empty.")
+            if not deck.can_draw_extra(self.phase):
+                return DamageResponse(hint="Crowd Control · Take the scheduled draw first, then use Effect draw +1.")
+            return DamageResponse("Crowd Control · Draw 1 card privately.", draw=True)
+        if actor.card.number == "DX01-U02" and attack["target"]:
+            target = self.unit(attack["target"])
+            # A Beam Rifle critical grants Energy before the after-damage window.
+            if (target.operational and "Slow" not in target.statuses
+                    and (not lethal or self.attack_can_escape(target))
+                    and (actor.energy > 0 or self.attack_effect().gain_energy)):
+                hint = "Cowardly Shot · Slow only if Zeong escapes" if lethal else "Cowardly Shot · Slow the target"
+                return DamageResponse(hint, slow_target=target.id)
+        if actor.card.number == "PA01-U02" and actor.energy > 0:
+            results = [(r.target_id, r.lethal) for r in rows] or [(attack["target"], lethal)]
+            # Defeated mobile units keep a token in Reserve. Disabled Carriers lose theirs.
+            ids = tuple(uid for uid, defeated in results
+                        if uid and not (defeated and self.unit(uid).card.is_carrier))
+            if ids:
+                noun = "target" if len(ids) == 1 else "targets"
+                return DamageResponse(f"Stunning Shot · 1 Energy · {len(ids)} {noun} +1 TL", tokens=ids)
+        return DamageResponse()
+
+    def _apply_response(self, actor, response):
+        if response.slow_target:
+            # The defender may have declined Emergency Escape since the preview.
+            if self.unit(response.slow_target).operational:
+                self.adjust_unit_counter(response.slow_target, "Slow", 1)
+                actor.energy -= 1
+        elif response.tokens:
+            actor.energy -= 1
+            # Preserve the relative order of targets stacked in the same Timeline space.
+            targets = [self.unit(uid) for uid in response.tokens]
+            for unit in sorted(targets, key=lambda u: (u.phase, u.round, u.stack)):
+                self._advance_token(unit, 1)
+        elif response.draw:
+            self.decks[actor.player].apply(self, actor.player, "extra")
+
+    def resolve_targets(self, weapon, accuracy, terrain, modifiers, *, escape_form=None, respond=False):
         rows = self.preview_targets(weapon, accuracy, terrain, modifiers)
         actor = self.unit(self.pending_attack["attacker"])
         if escape_form is not None:
@@ -627,17 +1104,22 @@ class Match:
             if escape is None:
                 raise ValueError("Emergency Escape is unavailable.")
             self.unit(escape.target_id).validate_escape(escape_form)
+        response = self.damage_response(rows).validate() if respond else None
         # All choices are validated before the first mutation. No target pays weapon TL.
+        self._open_responses(any(row.target_id == 0 and row.lethal for row in rows))
         self.pending_attack = None
         self._attack_continuation = True
         for row in rows:
             self._apply_damage(actor, self.attack_target(row.target_id), row.damage, self.phase,
                                f"{actor.label} / {weapon.name}", escape_form if row.can_escape else None,
-                               "Disarm" if row.disarm else "")
+                               row.status)
+        if response:
+            self._apply_response(actor, response)
+        self._prune_responses()
         return rows
 
     def resolve_attack(self, attacker_id, target_id, hits, *, timeline_cost=0, modifier=0, note="", weapon_bonus=0,
-                       escape_form=None, destroy=""):
+                       escape_form=None, destroy="", respond=False):
         """Apply one finalized weapon roll, including defeat, as one saved edit.
 
         Weapon/ability damage adjustments are adjudicated at the table before
@@ -655,13 +1137,16 @@ class Match:
         if 'Disarm' in attacker.statuses:
             raise ValueError('Resolve Disarm before applying this attack.')
         phase = whole_number(self.phase, "Scoring Phase", 1, self.phases)
+        if self.attack_effect().extra_dice and not self.pending_attack.get("extra_roll"):
+            raise ValueError("Roll the extra critical dice before applying damage.")
         self._validate_destroy(destroy)
-        result = preview_damage(target, hits, modifier, weapon_bonus, destroy)
+        result = self.preview_attack_damage(target, hits, modifier, weapon_bonus, destroy)
         lethal = result.damage > 0 and result.damage >= target.hp
         if escape_form is not None:
-            if not lethal or target is GARRISON:
+            if not lethal or not self.attack_can_escape(target):
                 raise ValueError("Emergency Escape is only available before a lethal defeat.")
             target.validate_escape(escape_form)
+        response = self.damage_response(lethal=lethal).validate() if respond else None
         cost = whole_number(timeline_cost, "Weapon TL cost", 0)
         effect = self.attack_effect()
         if self.pending_attack:
@@ -669,15 +1154,32 @@ class Match:
                 raise ValueError("Resolve all declared targets together.")
             if (attacker_id, target_id) != (self.pending_attack['attacker'], self.pending_attack['target']):
                 raise ValueError("The declared attacker and target must match.")
+            if self.active_id == attacker.id:
+                weapon_name = self.pending_attack["weapon"]
+                if attacker.card.number == "ST01-U03" and weapon_name == "Tail Blade":
+                    self.activation.tail_blade = True
+                if effect.repeat:
+                    self.activation.repeat_weapon = weapon_name
+            self._open_responses(target is GARRISON and lethal)
             self.pending_attack = None
             self._attack_continuation = True
         else:
             self._advance_token(attacker, cost)
         if destroy:
             self._destroy_upgrade(target, destroy)
+        if effect.deactivate_shields and target is not GARRISON and target.shield_active:
+            target.shield_slots = ["spent" if slot == "active" else slot for slot in target.shields]
+            target.shield_spent += target.shield_active
+            target.shield_active = 0
         if effect.gain_energy:
             attacker.energy += 1
-        return self._apply_damage(attacker, target, result, phase, note, escape_form, effect.status)
+        defeated = self._apply_damage(attacker, target, result, phase, note, escape_form, effect.status)
+        if effect.upgrade:
+            self.adjust_unit_counter(attacker.id, effect.upgrade, 1)
+        if response:
+            self._apply_response(attacker, response)
+        self._prune_responses()
+        return defeated
 
     def _apply_damage(self, attacker, target, result, phase, note, escape_form, status):
         if target is GARRISON:
@@ -724,6 +1226,8 @@ class Match:
                                 cost=unit.defeat_penalty)
         for weapon in defeated_weapons:
             self._return_defeated_remote_weapon(unit, weapon, scoring_phase)
+        if self.active_id == unit.id:
+            self.activation = None
         unit.statuses.clear()
         unit.remote_weapon_hp.clear()
         if carrier:
@@ -740,12 +1244,29 @@ class Match:
             unit.hp = unit.card.hp
         return True
 
-    def record_garrison(self, unit_id, scoring_phase, reason, *, note="", unpaid_tl=0):
+    def record_garrison(self, unit_id, scoring_phase, reason, *, note="", unpaid_tl=0, reward=False, maneuver=False):
+        if maneuver and (reason != GARRISON_RESCUE or not self.can_rescue_maneuver(unit_id)):
+            raise ValueError("Rescue Maneuver requires active Torohachi, 1 Energy and an unused Command.")
+        if reward and (reason != GARRISON_RESCUE or not self.rescue_reward(unit_id)):
+            raise ValueError("This rescue reward is unavailable.")
         if reason not in (GARRISON_DEFEAT, GARRISON_RESCUE):
             raise ValueError("Choose Garrison defeat or Garrison rescue.")
         unit = self.unit(unit_id)
-        self._score_and_advance(unit, unit.player, scoring_phase, GARRISON_POINTS, reason, note,
-                                2 if reason == GARRISON_RESCUE else whole_number(unpaid_tl, 'Unpaid TL', 0))
+        cost = 2 if reason == GARRISON_RESCUE else whole_number(unpaid_tl, 'Unpaid TL', 0)
+        if maneuver:
+            note = f"{RESCUE_MANEUVER} · {note}" if note else RESCUE_MANEUVER
+            cost = 0
+        self._score_and_advance(unit, unit.player, scoring_phase, GARRISON_POINTS, reason, note, cost)
+        if maneuver:
+            self.record_command(unit_id, RESCUE_MANEUVER)
+            unit.energy -= 1
+
+        if reward:
+            if unit.card.number == "ST01-U01":
+                unit.energy += 1
+            else:
+                # Acquire one fresh Shield without refreshing spent ones or wrapping at capacity.
+                cycle_upgrade(self, unit_id, "shields")
 
     def _score_and_advance(self, unit, player, scoring_phase, points, reason, note, cost=2):
         self._require_deployed_action(unit)
@@ -769,6 +1290,8 @@ class Match:
             raise ValueError("Select a deployed unit. This unit is in Reserve.")
 
     def _advance_token(self, unit, spaces):
+        if self.active_id == unit.id:
+            self.activation.repeat_weapon = ""
         phases_ahead, round_index = divmod(unit.round - 1 + spaces, ROUNDS)
         self.move_token(unit.id, unit.phase + phases_ahead, round_index + 1)
 
@@ -836,3 +1359,4 @@ class Match:
             self.winner = last_to_act
         else:
             self.winner = 0 if left > right else 1
+        self.activation = None

@@ -74,7 +74,7 @@ class AttackModifierTests(unittest.TestCase):
 
     def test_card_critical_damage_is_capped_or_once_and_disarm_blocks_it(self):
         for card, index, cap in (("DX01-U01", 1, 4), ("DX01-U06", 0, 4), ("DX01-U12", 0, 4),
-                                 ("DX01-U07", 1, 1), ("DX01-U08", 1, 1), ("ST01-U04", 1, 0)):
+                                 ("DX01-U07", 1, 1), ("DX01-U08", 1, 1)):
             gun = self.profiles[card][index]
             for n in (0, 1, 2, 5):
                 values = [8] + [9] * n

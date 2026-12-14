@@ -1,4 +1,4 @@
-"""Status automation, based on Core Rulebook v1.2 (2026-11-06), pp. 28-29, 35, 37-38.
+"""Status automation, based on Core Rulebook v1.3 (2026-12-11), pp. 26-29, 36, 38-39.
 
 Shields resolve last: Fracture tests adjusted combat damage before Shields.
 Disarm is explicitly resolved after other After Attack Roll abilities. Its token
@@ -10,7 +10,7 @@ from . import dice_dialog
 from .attacks import critical_bonus, die_result
 from .dialogs import Dialog, ask_emergency_escape
 from .match import GARRISON
-from .match import combat_damage, preview_damage, whole_number, UPGRADE_LABELS
+from .match import combat_damage, whole_number, UPGRADE_LABELS
 from .touch_actions import TouchBody, TouchDiceTray, Stepper
 
 
@@ -24,13 +24,13 @@ def consume_disarm(match, attacker_id):
     match.consume_disarm(attacker_id)
 
 
-def resolve_combat_attack(match, attacker_id, target_id, hits, *, timeline_cost=0, modifier=0, note='', weapon_bonus=0, escape_form=None, destroy=''):
+def resolve_combat_attack(match, attacker_id, target_id, hits, *, timeline_cost=0, modifier=0, note='', weapon_bonus=0, escape_form=None, destroy='', respond=False):
     try:
         target = match.attack_target(target_id)
     except StopIteration:
         raise ValueError('Choose an attacker and target from this match.') from None
-    result = preview_damage(target, hits, modifier, weapon_bonus, destroy)
-    defeated = match.resolve_attack(attacker_id, target_id, hits, timeline_cost=timeline_cost, modifier=modifier, note=note, weapon_bonus=weapon_bonus, escape_form=escape_form, destroy=destroy)
+    result = match.preview_attack_damage(target, hits, modifier, weapon_bonus, destroy)
+    defeated = match.resolve_attack(attacker_id, target_id, hits, timeline_cost=timeline_cost, modifier=modifier, note=note, weapon_bonus=weapon_bonus, escape_form=escape_form, destroy=destroy, respond=respond)
     return defeated, result
 
 
@@ -43,12 +43,16 @@ class StatusDiceTray(TouchDiceTray):
         self.group = declaration if declaration and declaration.get('targets') else None
         if declaration:
             self.disarmed_attack = declaration['disarmed']
+        self.extra_locked = bool(declaration and declaration.get('extra_roll'))
         self.disarm_stage = ('resolved' if declaration and declaration['finalized'] else
                              'pending' if self.disarmed_attack else 'none')
         self.destroy_key = tk.StringVar(parent, '')
         self.upgrade_row = None
         self.upgrade_choices = {}
         self.status_notice = None
+        self.response = None
+        self.response_button = None
+        self.guard_bar = None
         self.reflexes_button = None
         super().__init__(parent, *args, **kwargs)
         if declaration and declaration['values'] is not None:
@@ -65,6 +69,12 @@ class StatusDiceTray(TouchDiceTray):
                                                   width=27, command=self.use_reflexes)
                 self.reflexes_button.pack(side='right', padx=(8, 0))
                 self.status_notice.configure(wraplength=650)
+            if declaration and not self.group and app.match.active_id == attacker.id and attacker.card.number in ('PA01-U02', 'DX01-U02'):
+                self.response_button = ttk.Button(self.notice_box, style='Overlay.TButton',
+                                                  command=lambda: self.apply_damage(respond=True))
+                self.status_notice.configure(wraplength=550)
+            if declaration and declaration.get("challenges"):
+                self.guard_bar = ttk.Frame(self.body, style="PanelFill.TFrame")
             self.status_notice.pack(side='left', fill='x', expand=True)
             def revise_labels(widget):
                 for child in widget.winfo_children():
@@ -97,7 +107,29 @@ class StatusDiceTray(TouchDiceTray):
             for child in self.upgrade_row.winfo_children():
                 child.state(['disabled'] if locked else ['!disabled'])
 
+    def refresh_guards(self):
+        if self.guard_bar is None:
+            return
+        for child in self.guard_bar.winfo_children():
+            child.destroy()
+        self.guard_bar.pack_forget()
+        if self.state != "results" or self.app.revision != self.revision or self.disarm_stage not in ("none", "pending"):
+            return
+        for uid, label in self.app.match.guard_choices():
+            self.guard_bar.pack(fill="x", before=self.canvas)
+            ttk.Button(self.guard_bar, text=label, style="Overlay.TButton",
+                       command=lambda i=uid: self.guard(i)).pack(side="left", padx=4, ipady=5)
+
+    def guard(self, uid):
+        if self.state != "results" or self.app.revision != self.revision or self.disarm_stage not in ("none", "pending"):
+            return
+        if self.app.edit(lambda m: m.guard(uid), self.window):
+            self.revision = self.app.revision
+            self.target = self.app.match.attack_target(self.target.id)
+            self.update_results()
+
     def refresh_notice(self):
+        self.refresh_guards()
         if self.status_notice is None:
             return
         if self.disarm_stage == 'pending':
@@ -125,9 +157,10 @@ class StatusDiceTray(TouchDiceTray):
             label = 'Newtype Reflexes · Used' if used else 'Newtype Reflexes · 1 Energy'
             self.reflexes_button.configure(text=label)
             self.reflexes_button.state(['!disabled'] if ready and len(self.selected) == 2 else ['disabled'])
+        note = ''
         if self.app and self.app.revision == self.revision and self.state == 'results':
             effect = self.app.match.attack_effect()
-            note = effect.notice(self.target) if self.target and not self.group else ''
+            note = self.app.match.attack_notice()
             removed = (self.app.match.pending_attack or {}).get('destroyed_upgrade')
             if removed:
                 note = f'{UPGRADE_LABELS[removed]} destroyed'
@@ -135,6 +168,13 @@ class StatusDiceTray(TouchDiceTray):
                 note = 'No upgrade to destroy'
             if note:
                 text = note + '  ·  ' + text
+        if self.response_button is not None:
+            if self.response and self.response.label and self.state == 'results' and not self.apply_button.instate(['disabled']):
+                self.response_button.configure(text=self.response.label)
+                self.response_button.pack(side='right', before=self.status_notice, padx=(8, 0), ipady=5)
+                text = self.response.hint + ('  ·  ' + note if note else '')
+            else:
+                self.response_button.pack_forget()
         self.status_notice.configure(text=text)
 
     def use_reflexes(self):
@@ -160,12 +200,20 @@ class StatusDiceTray(TouchDiceTray):
         return list(find(self.controls))
 
     def update_results(self, *_args):
+        self.response = None
         # Clear a now-ineligible Shield choice before recalculating damage on a reroll.
         if self.status_notice is not None and self.app and self.app.revision == self.revision:
             self.refresh_upgrades()
         super().update_results(*_args)
         if self.state != 'results':
             return
+        if self.extra_locked:
+            self.reroll_button.state(['disabled'])
+            self.status.configure(text='Critical dice resolved. Roll finalized.')
+            for stepper in self.accuracy_controls():
+                stepper.entry.state(['readonly'])
+                for _, button in stepper.buttons:
+                    button.state(['disabled'])
         if self.disarmed_attack:
             # 9 and 10 are still automatic hits; only their critical effects are
             # suppressed, even after the Disarm token is removed.
@@ -187,17 +235,17 @@ class StatusDiceTray(TouchDiceTray):
         self.refresh_notice()
 
     def toggle_die(self):
-        if self.disarm_stage not in ('rolling', 'saving', 'resolved'):
+        if not self.extra_locked and self.disarm_stage not in ('rolling', 'saving', 'resolved'):
             super().toggle_die()
 
     def hover_die(self, event):
-        if self.disarm_stage in ('rolling', 'saving', 'resolved'):
+        if self.extra_locked or self.disarm_stage in ('rolling', 'saving', 'resolved'):
             self.canvas.configure(cursor='')
         else:
             super().hover_die(event)
 
     def reroll(self):
-        if self.disarm_stage in ('rolling', 'saving', 'resolved'):
+        if self.extra_locked or self.disarm_stage in ('rolling', 'saving', 'resolved'):
             return
         if self.app is not None and self.app.revision != self.revision:
             self.stale = True
@@ -206,12 +254,12 @@ class StatusDiceTray(TouchDiceTray):
         super().reroll()
 
     def weapon_bonus(self):
-        return critical_bonus(self.attacker.card.number, self.weapon, self.values, self.disarmed_attack)
+        return critical_bonus(self.attacker.card.number, self.weapon, self.values, self.disarmed_attack, attacker=self.attacker)
 
     def update_damage(self, hits):
         try:
             modifier = whole_number(self.damage_modifier.get(), 'Damage modifier', -99, 99)
-            result = preview_damage(self.target, hits, modifier, self.weapon_bonus(), self.destroy_key.get())
+            result = self.app.match.preview_attack_damage(self.target, hits, modifier, self.weapon_bonus(), self.destroy_key.get())
         except ValueError as error:
             self.damage_summary.configure(text=str(error))
             return
@@ -227,8 +275,15 @@ class StatusDiceTray(TouchDiceTray):
             if not self.applying and not self.applied and self.disarm_stage != 'rolling':
                 self.apply_button.state(['!disabled'])
             return
+        if self.app.match.attack_effect().extra_dice and not self.extra_locked:
+            self.apply_button.configure(text='Roll 2 extra dice')
+            self.apply_button.state(['!disabled'])
+            self.damage_summary.configure(text='Finish any rerolls first. Rolling the critical dice locks this roll.')
+            return
+        hits += self.app.match.extra_hits()
         defeated = result.damage > 0 and result.damage >= self.target.hp
-        outcome = (self.target.defeat_summary if defeated and self.target is not GARRISON
+        self.response = self.app.match.damage_response(lethal=defeated)
+        outcome = (self.app.match.attack_defeat_summary(self.target) if defeated and self.target is not GARRISON
                    else f'HP {self.target.hp} → {max(0, self.target.hp-result.damage)}')
         if self.target is GARRISON:
             outcome = '+2 VP · Remove Garrison' if defeated else 'Garrison remains'
@@ -245,6 +300,10 @@ class StatusDiceTray(TouchDiceTray):
             self.apply_button.state(['!disabled'])
 
     def start(self):
+        if self.guard_bar is not None:
+            self.guard_bar.pack_forget()
+        if self.response_button is not None:
+            self.response_button.pack_forget()
         if self.reflexes_button is not None:
             self.reflexes_button.state(['disabled'])
         super().start()
@@ -315,7 +374,7 @@ class StatusDiceTray(TouchDiceTray):
         super().failed(error)
         self.refresh_notice()
 
-    def apply_damage(self):
+    def apply_damage(self, *, respond=False):
         if self.state != 'results' or self.applying or self.applied or self.target is None:
             return
         if self.app.revision != self.revision or self.stale:
@@ -342,9 +401,16 @@ class StatusDiceTray(TouchDiceTray):
         if self.group:
             TargetReview(self)
             return
+        if self.app.match.attack_effect().extra_dice and not self.extra_locked:
+            if self.app.edit(lambda m: m.roll_extra_dice(self.values, self.accuracy.get()), self.window):
+                self.revision = self.app.revision
+                self.extra_locked = True
+                self.selected.clear()
+                self.update_results()
+            return
         escape = False
-        if self.target is not GARRISON and self.target.can_escape:
-            damage = preview_damage(self.target, hits, modifier, self.weapon_bonus(), self.destroy_key.get()).damage
+        if self.app.match.attack_can_escape(self.target):
+            damage = self.app.match.preview_attack_damage(self.target, hits, modifier, self.weapon_bonus(), self.destroy_key.get()).damage
             if damage > 0 and damage >= self.target.hp:
                 escape = ask_emergency_escape(self.window, self.app, self.target)
                 if escape is None:
@@ -355,7 +421,7 @@ class StatusDiceTray(TouchDiceTray):
         if not self.app.edit(lambda match: outcome.append(resolve_combat_attack(match,
                 self.attacker.id, self.target.id, hits, timeline_cost=self.weapon.timeline, modifier=modifier,
                 note=f'{self.attacker.label} / {self.weapon.name}', weapon_bonus=self.weapon_bonus(),
-                escape_form=escape or None, destroy=self.destroy_key.get())), self.window):
+                escape_form=escape or None, destroy=self.destroy_key.get(), respond=respond)), self.window):
             self.applying = False
             if self.window.winfo_exists():
                 self.update_results()
@@ -363,8 +429,9 @@ class StatusDiceTray(TouchDiceTray):
         self.applied = True
         self.cancel()
         defeated, result = outcome[0]
+        slow = ' · Cowardly Shot · Slow' if respond and self.response and self.response.slow_target else ''
         if escape:
-            self.app.announce('●  Emergency Escape · Zeong Head · −1 Energy · No VP awarded')
+            self.app.announce('●  Emergency Escape · Zeong Head · −1 Energy · No VP awarded' + slow)
         elif defeated and self.target is GARRISON:
             self.app.announce('●  Saved · Enemy Garrison defeated · +2 VP')
             self.app.deployment.play_garrison(rescue=False, side=self.attacker.player, points=2)
@@ -374,7 +441,7 @@ class StatusDiceTray(TouchDiceTray):
             self.app.deployment.play_defeat()
         else:
             self.app.announce(f'●  Saved · {self.target.label} · {result.damage} HP damage'
-                              + (' · Fracture consumed' if result.fracture_bonus else ''))
+                              + (' · Fracture consumed' if result.fracture_bonus else '') + slow)
 
 
 class TargetReview(TouchBody, Dialog):
@@ -406,6 +473,9 @@ class TargetReview(TouchBody, Dialog):
             label.pack(anchor='w')
             self.labels.append(label)
         self.confirm = self.buttons('Apply All', self.apply)
+        self.response_button = ttk.Button(self.footer, style='Overlay.TButton', command=lambda: self.apply(respond=True))
+        self.response_hint = ttk.Label(self.footer, style='OverlaySummary.TLabel', wraplength=350)
+        self.response_hint.pack(side='left', padx=8)
         for variable in self.terrain + self.modifiers:
             variable.trace_add('write', self.refresh)
         self.refresh()
@@ -424,13 +494,22 @@ class TargetReview(TouchBody, Dialog):
             for label in self.labels:
                 label.configure(text=str(error))
             self.confirm.state(['disabled'])
+            self.response_button.pack_forget()
+            self.response_hint.configure(text='')
             return None
+        response = self.app.match.damage_response(rows)
+        self.response_hint.configure(text=response.hint)
+        if response.label:
+            self.response_button.configure(text=response.label)
+            self.response_button.pack(side='right', before=self.response_hint, padx=(8, 0), ipadx=6, ipady=3)
+        else:
+            self.response_button.pack_forget()
         for label, row in zip(self.labels, rows):
             label.configure(text=row.summary)
         self.confirm.state(['!disabled'])
         return rows
 
-    def apply(self):
+    def apply(self, *, respond=False):
         rows = self.refresh()
         if not rows:
             return
@@ -441,13 +520,16 @@ class TargetReview(TouchBody, Dialog):
                 if escape is None:
                     return
         args = self.inputs()
-        if not self.app.edit(lambda m: m.resolve_targets(*args, escape_form=escape or None), self.window):
+        response = self.app.match.damage_response(rows) if respond else None
+        if not self.app.edit(lambda m: m.resolve_targets(*args, escape_form=escape or None, respond=respond), self.window):
             return
         self.tray.applied = True
         self.cancel()
         self.tray.cancel()
         defeats = [row for row in rows if row.lethal and not (row.can_escape and escape)]
         message = f'●  {len(rows)} targets resolved · {len(defeats)} defeated'
+        if response:
+            message += ' · ' + ('Crowd Control · 1 card added to hand' if response.draw else response.hint)
         self.app.announce(message + (' · Emergency Escape' if escape else ''))
         if any(row.target_id for row in defeats):
             self.app.deployment.play_defeat()

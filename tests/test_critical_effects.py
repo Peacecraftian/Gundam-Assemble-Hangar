@@ -26,7 +26,12 @@ class CriticalEffectTests(unittest.TestCase):
                 ("DX01-U01", 0, "Fracture"), ("DX01-U02", 0, "Disarm"),
                 ("DX01-U03", 1, "Disarm"), ("DX01-U08", 0, "Slow"),
                 ("DX01-U09", 0, "Slow"), ("DX01-U10", 0, "Disarm"),
-                ("DX01-U11", 0, "Disarm"), ("PA01-U01", 0, None)):
+                ("DX01-U11", 0, "Disarm"), ("PA01-U01", 0, "Fracture"),
+                ("PA01-U01", 1, "Disarm"), ("PA01-U02", 0, "Fracture"),
+                ("PA01-U03", 0, "Disarm"), ("ST01-U03", 0, "Slow"),
+                ("ST01-U04", 0, "Fracture"), ("ST01-U05", 0, "Disarm"),
+                ("EX01-U03", 0, "Slow"), ("EX02-U03", 0, "Disarm"),
+                ("ST01-U02", 0, None)):
             with self.subTest(number=number):
                 m = self.attack(number, index)
                 target = m.unit(2)

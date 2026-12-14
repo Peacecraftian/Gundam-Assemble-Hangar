@@ -8,11 +8,11 @@
   ],
   "EX01-U03": [
     {"name": "Twin-Barreled Grenade Launcher", "timeline": 2, "range": 3, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Beam Rifle", "timeline": 4, "range": 5, "strength": 6, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "Beam Rifle", "timeline": 4, "range": 5, "strength": 6, "strength_rule": "speed", "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "EX02-U01": [
     {"name": "Beam Sabers", "timeline": 2, "range": 1, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Beam Rifle", "timeline": 4, "range": 4, "strength": 6, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "Beam Rifle", "timeline": 4, "range": 4, "strength": 6, "critical_damage": 2, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "EX02-U02": [
     {"name": "Beak Foot", "timeline": 2, "range": 3, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
@@ -27,36 +27,36 @@
     {"name": "Beam Rifle", "timeline": 3, "range": 3, "strength": 5, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "PA01-U02": [
-    {"name": "240mm Low-Recoil Cannon", "timeline": 2, "range": "SP", "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Beam Rifle", "timeline": 4, "range": 4, "strength": 7, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "240mm Low-Recoil Cannon", "timeline": 2, "range": "SP", "strength": 3, "target_mode": "area", "pattern_size": 4, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Beam Rifle", "timeline": 4, "range": 4, "strength": 7, "target_mode": "adjacent", "critical_damage": 1, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "PA01-U03": [
-    {"name": "120mm Low-Recoil Cannons", "timeline": 2, "range": 4, "strength": 2, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "120mm Low-Recoil Cannons", "timeline": 2, "range": 4, "strength": 2, "ignore_los": true, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
     {"name": "Quadruple Bop Missile", "timeline": 3, "range": "SP", "strength": 5, "target_mode": "area", "critical_damage": 1, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "ST01-U01": [
     {"name": "Vulcan Guns", "timeline": 2, "range": 2, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Beam Saber", "timeline": 3, "range": 1, "strength": 6, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "Beam Saber", "timeline": 3, "range": 1, "strength": 6, "critical_damage": 2, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "ST01-U02": [
     {"name": "Beam Saber", "timeline": 2, "range": 1, "strength": 4, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Twin Buster Rifle", "timeline": 4, "range": "SP", "strength": 6, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "Twin Buster Rifle", "timeline": 4, "range": "SP", "strength": 6, "target_mode": "area", "pattern_size": 9, "critical_damage": 1, "critical_cap": 4, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "ST01-U03": [
-    {"name": "Rex Claws", "timeline": 2, "range": 1, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Tail Blade", "timeline": 4, "range": 2, "strength": 7, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "Rex Claws", "timeline": 2, "range": 1, "strength": 3, "strength_rule": "fight_to_end", "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Tail Blade", "timeline": 4, "range": 2, "strength": 7, "strength_rule": "fight_to_end", "critical_damage": 1, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "ST01-U04": [
     {"name": "Heat Hawk", "timeline": 2, "range": 1, "strength": 4, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Zaku Bazooka", "timeline": 4, "range": 4, "strength": 7, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "Zaku Bazooka", "timeline": 4, "range": 4, "strength": 7, "critical_damage": 2, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "ST01-U05": [
-    {"name": "Heat Rod", "timeline": 2, "range": 2, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Beam Sword", "timeline": 3, "range": 1, "strength": 7, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "Heat Rod", "timeline": 2, "range": 2, "strength": 3, "strength_rule": "exploit_weakness", "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
+    {"name": "Beam Sword", "timeline": 3, "range": 1, "strength": 7, "strength_rule": "exploit_weakness", "critical_damage": 1, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "ST01-U06": [
     {"name": "Handguns", "timeline": 3, "range": 2, "strength": 3, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},
-    {"name": "Burst Saber", "timeline": 4, "range": 1, "strength": 8, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
+    {"name": "Burst Saber", "timeline": 4, "range": 1, "strength": 8, "critical_damage": 2, "bounds": [0.52, 0.322751, 0.97875, 0.421517]}
   ],
   "DX01-U01": [
     {"name": "Beam Rifle", "timeline": 2, "range": 3, "strength": 4, "bounds": [0.01875, 0.322751, 0.4775, 0.421517]},

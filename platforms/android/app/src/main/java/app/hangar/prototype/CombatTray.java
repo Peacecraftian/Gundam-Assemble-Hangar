@@ -38,13 +38,57 @@ final class CombatTray {
         return ids;
     }
 
-    private RadioButton option(RadioGroup group, String title) {
-        RadioButton button = new RadioButton(host);
-        button.setId(View.generateViewId());
-        button.setText(title);
-        button.setMinHeight(host.dp(48));
-        group.addView(button, new RadioGroup.LayoutParams(0, -2, 1));
-        return button;
+    private final class Challenges {
+        final LinearLayout panel;
+        final int attacker;
+        final List<CheckBox> choices=new ArrayList<>();
+        String original="";
+        Challenges(ConsoleForm f,int attacker) {
+            this.attacker=attacker;
+            panel=new LinearLayout(host);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            f.body.addView(panel);
+        }
+
+        void refresh(JSONArray ids,Runnable update) {
+            if (original.equals(ids.toString())) return;
+            original=ids.toString();
+            panel.removeAllViews();
+            choices.clear();
+            List<PyObject> swaps=host.read("challenge_choices",attacker,original).asList();
+            if (swaps.isEmpty()) return;
+            TextView hint=new TextView(host);
+            hint.setTextColor(ConsoleSkin.AMBER);
+            hint.setText("Challenge · Legal swap in Range 2 and sight. Check terrain for the new defender.");
+            panel.addView(hint);
+            for (PyObject item:swaps) {
+                List<PyObject> parts=item.asList();
+                int ally=parts.get(0).toInt(), gm=parts.get(1).toInt();
+                CheckBox b=new CheckBox(host);
+                b.setText(parts.get(2).toString());
+                b.setTextColor(ConsoleSkin.INK);
+                b.setMinHeight(host.dp(48));
+                b.setTag(new int[]{ally,gm});
+                b.setOnClickListener(v->{
+                    if (b.isChecked()) for (CheckBox other:choices) {
+                        int[] pair=(int[])other.getTag();
+                        if (other!=b && (ally==pair[0] || gm==pair[1])) other.setChecked(false);
+                    }
+                    update.run();
+                });
+                choices.add(b);
+                panel.addView(b);
+            }
+        }
+
+        String selected() {
+            JSONArray swaps=new JSONArray();
+            for (CheckBox b:choices) if(b.isChecked()) {
+                int[] pair=(int[])b.getTag();
+                swaps.put(new JSONArray().put(pair[0]).put(pair[1]));
+            }
+            return swaps.toString();
+        }
     }
 
     void attack(int index) {
@@ -59,15 +103,23 @@ final class CombatTray {
             Toast.makeText(host,"Deploy an attacker first.",Toast.LENGTH_LONG).show();
             return;
         }
+        if (index < 0) {
+            String repeat=host.match().callAttr("repeat_weapon",attacker).toString();
+            index=0;
+            for(int i=0;i<weapons.size();i++)
+                if(weapons.get(i).get("name").toString().equals(repeat)) index=i;
+        }
         String[] names=new String[weapons.size()];
         for (int i=0;i<weapons.size();i++) {
             PyObject w=weapons.get(i);
             names[i]=w.get("name")+" · TL "+w.get("timeline")+" · Range "+w.get("range")+" · STR "+w.get("strength");
         }
         ConsoleForm f=new ConsoleForm(host);
+        f.player(host.owner());
         Spinner weapon=f.choices("Weapon",names,index);
         TextView details=f.label("");
         TextView hint=f.label("");
+        f.section("Choose targets");
         List<CheckBox> targets=new ArrayList<>();
         int side=1-host.owner();
         for(int i=0;i<foes.size();i++){
@@ -79,21 +131,36 @@ final class CombatTray {
             android.graphics.drawable.Drawable portrait=ConsoleSkin.portrait(host,unit);
             portrait.setBounds(0,0,host.dp(48),host.dp(36));candidate.setCompoundDrawables(portrait,null,null,null);
             candidate.setCompoundDrawablePadding(host.dp(8));
+            BridgeDialog.selectable(candidate);
             targets.add(candidate);f.body.addView(candidate);
         }
         CheckBox garrison=new CheckBox(host);
+        BridgeDialog.selectable(garrison);
         garrison.setTag(0);
         garrison.setText("Enemy Garrison · 1 HP · 2 VP");garrison.setTextColor(ConsoleSkin.TEAM[side]);
         garrison.setMinHeight(host.dp(54));targets.add(garrison);f.body.addView(garrison);
+        Challenges challenges=new Challenges(f,attacker);
         int energy=host.unit().get("energy").toInt();
         boolean disarmed=host.unit().get("statuses").asList().stream().anyMatch(s->s.toString().equals("Disarm"));
         targets.get(0).setChecked(foes.size()<=1 || weapons.get(index).get("target_limit").toInt()==1);
-        TextView objective = f.label("Entrenched · On or adjacent to an Objective?");
-        RadioGroup answer = new RadioGroup(host);
-        answer.setOrientation(RadioGroup.HORIZONTAL);
-        f.body.addView(answer);
-        option(answer, "No");
-        RadioButton entrenched = option(answer, "Yes  +2 STR");
+        boolean saturated=host.match().callAttr("command_used",attacker,"Saturated Fire").toBoolean();
+        boolean longRange=host.match().callAttr("command_used",attacker,"Long Range Assault").toBoolean();
+        PyObject command=host.match().callAttr("status_command",attacker);
+        CheckBox status=new CheckBox(host);
+        if (command!=null) {
+            status.setText(command.get("label").toString());
+            status.setTextColor(ConsoleSkin.AMBER);
+            status.setMinHeight(host.dp(48));
+            f.body.addView(status);
+        }
+        CheckBox firingLine=new CheckBox(host);
+        firingLine.setText("Firing Line · Stationary this activation (+1 STR / +1 ACC)");
+        firingLine.setTextColor(ConsoleSkin.INK);
+        firingLine.setMinHeight(host.dp(48));
+        if (host.match().get("active_id").toInt()==attacker &&
+                host.unit().get("card").get("number").toString().equals("PA01-U02"))
+            f.body.addView(firingLine);
+        TextView objective = f.label("Entrenched · On or adjacent to an Objective, +2 STR and immune to enemy movement.");
         CheckBox spend = new CheckBox(host);
         spend.setMinHeight(host.dp(52));
         spend.setEnabled(energy > 0);
@@ -105,7 +172,7 @@ final class CombatTray {
         EditText accuracy=f.number("Accuracy modifier",weapons.get(index).get("accuracy").toInt(),-99,99);
         TextView pool = f.label("");
         pool.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        Runnable refresh=()->{
+        Runnable refresh=new Runnable() { public void run() {
             PyObject chosen=weapons.get(weapon.getSelectedItemPosition());
             int current = weapon.getSelectedItemPosition();
             if (previous[0] != current) {
@@ -123,12 +190,11 @@ final class CombatTray {
             details.setText(chosen.get("details").toString());
             int visibility = chosen.get("objective_check").toBoolean() ? View.VISIBLE : View.GONE;
             objective.setVisibility(visibility);
-            answer.setVisibility(visibility);
             String prompt = chosen.get("energy_prompt").toString();
-            spend.setVisibility(prompt.isEmpty() ? View.GONE : View.VISIBLE);
+            spend.setVisibility(prompt.isEmpty() || longRange ? View.GONE : View.VISIBLE);
             spend.setText("Spend 1 Energy · " + prompt + (energy == 0 ? " (none available)" : ""));
             int limit=chosen.get("target_limit").toInt();
-            boolean unavailable=limit==2 && energy==0;
+            boolean unavailable=limit==2 && energy==0 && !saturated;
             if(unavailable) limit=1;
             int selected=0;
             for(CheckBox b:targets) if(b.isChecked()) {
@@ -137,20 +203,39 @@ final class CombatTray {
             for(CheckBox b:targets)b.setEnabled(limit==1 || selected<limit || b.isChecked());
             hint.setText(unavailable?"Saturated Fire requires 1 Energy for a second enemy."
                     :chosen.get("targeting_hint").toString()+"  ·  "+selected+" selected");
-            if (spend.isChecked() && chosen.get("energy_option").toString().equals("long_range"))
+            if (saturated) hint.setText("Saturated Fire active · Include a second enemy within Range 3.");
+            if ((longRange || spend.isChecked()) && chosen.get("energy_option").toString().equals("long_range"))
                 hint.setText("Long Range Assault · Choose one enemy within Range 7. Ignore line of sight.");
+            String extra=host.match().callAttr("extra_attack",attacker,chosen.get("name").toString()).toString();
+            boolean objectiveCheck = chosen.get("objective_check").toBoolean();
+            f.alternative(objectiveCheck ? "Roll Entrenched +2" : extra);
+            f.regularLabel(objectiveCheck ? "Roll" : extra.isEmpty() ? "Declare & roll" : "Roll · TL "+chosen.get("timeline"));
+            if (command!=null) {
+                boolean eligible=false;
+                for (int i=0;i<foes.size();i++) if (targets.get(i).isChecked())
+                    eligible=foes.get(i).get("statuses").asList().stream()
+                            .noneMatch(s->s.toString().equals(command.get("status").toString()));
+                status.setEnabled(eligible && energy>0);
+                if (!status.isEnabled()) status.setChecked(false);
+            }
+            challenges.refresh(targetIds(targets),this);
             PyObject bonus = host.read("attack_modifiers", attacker, targetIds(targets).toString(),
-                    chosen.get("name").toString(), entrenched.isChecked(), spend.isChecked());
+                    chosen.get("name").toString(), false, spend.isChecked(), firingLine.isChecked(), status.isChecked(), challenges.selected());
             try {
                 long count = (long)chosen.get("strength").toInt() + bonus.get("strength").toInt()
                         + Integer.parseInt(upgrades.getText().toString()) + Integer.parseInt(modifier.getText().toString());
+                if (objectiveCheck) {
+                    f.regularLabel("Roll · "+count+" D10");
+                    f.alternative("Roll Entrenched +2 · "+(count+2)+" D10");
+                }
                 String note = bonus.get("summary").toString();
                 pool.setText("Pool · " + count + " D10" + (note.isEmpty() ? "" : "  ·  " + note));
             } catch (NumberFormatException ignored) { pool.setText("Check Strength modifiers."); }
-        };
+        }};
         for(CheckBox b:targets)b.setOnClickListener(v->{
+            status.setChecked(false);
             int limit=weapons.get(weapon.getSelectedItemPosition()).get("target_limit").toInt();
-            if(limit==1 || (limit==2 && energy==0))
+            if(limit==1 || (limit==2 && energy==0 && !saturated))
                 for(CheckBox other:targets)other.setChecked(other==b);
             refresh.run();
         });
@@ -158,8 +243,9 @@ final class CombatTray {
             public void onItemSelected(AdapterView<?> p,android.view.View v,int i,long id){refresh.run();}
             public void onNothingSelected(AdapterView<?> p){}
         });
-        answer.setOnCheckedChangeListener((group, id) -> refresh.run());
+        firingLine.setOnClickListener(v -> refresh.run());
         spend.setOnClickListener(v -> refresh.run());
+        status.setOnClickListener(v -> refresh.run());
         android.text.TextWatcher update = new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             public void onTextChanged(CharSequence s, int start, int before, int count) { }
@@ -168,16 +254,16 @@ final class CombatTray {
         upgrades.addTextChangedListener(update);
         modifier.addTextChangedListener(update);
         refresh.run();
-        f.label("Declaring pays the weapon TL now. Undo takes back the whole attack.");
-        f.show("Weapon attack","Declare & roll",() -> {
+        f.label("Undo restores the whole attack, including Timeline and Energy costs.");
+        f.showChoice("Weapon attack","Declare & roll",alternate -> {
             PyObject w=weapons.get(weapon.getSelectedItemPosition());
             JSONArray ids=targetIds(targets);
-            if (w.get("objective_check").toBoolean() && answer.getCheckedRadioButtonId() == View.NO_ID)
-                throw new IllegalArgumentException("Confirm whether Guntank is on or adjacent to an Objective.");
-            boolean near = entrenched.isChecked(), pay = spend.isChecked();
+            boolean near = alternate && w.get("objective_check").toBoolean();
+            boolean extra = alternate && !near;
+            boolean pay = spend.isChecked();
             if(ids.length()==0)throw new IllegalArgumentException("Choose at least one target.");
             long count=(long)w.get("strength").toInt()+f.value(upgrades,0,Integer.MAX_VALUE)+f.value(modifier,-60,60);
-            PyObject bonus = host.read("attack_modifiers",attacker,ids.toString(),w.get("name").toString(),near,pay);
+            PyObject bonus = host.read("attack_modifiers",attacker,ids.toString(),w.get("name").toString(),near,pay,firingLine.isChecked(),status.isChecked(),challenges.selected());
             long total = count + bonus.get("strength").toInt();
             if (total<0 || total>60) throw new IllegalArgumentException("Choose modifiers that give 0–60 dice.");
             int shared=f.value(accuracy,-99,99);
@@ -188,7 +274,7 @@ final class CombatTray {
                 List<EditText> inputs=new ArrayList<>();
                 for(CheckBox b:targets)if(b.isChecked())inputs.add(offsets.number(b.getText()+" · Terrain ACC",0,-99,99));
                 offsets.show("Terrain Accuracy","Declare & roll",()->{
-                    if(!declare(attacker,ids,name,(int)count,shared,fields(offsets,inputs),near,pay))return false;
+                    if(!declare(attacker,ids,name,(int)count,shared,fields(offsets,inputs),near,pay,firingLine.isChecked(),status.isChecked(),extra,challenges.selected()))return false;
                     f.dismiss();
                     return true;
                 });
@@ -196,12 +282,13 @@ final class CombatTray {
             }
             JSONArray zero=new JSONArray();
             for(int i=0;i<ids.length();i++)zero.put(0);
-            return declare(attacker,ids,name,(int)count,shared,zero.toString(),near,pay);
+            return declare(attacker,ids,name,(int)count,shared,zero.toString(),near,pay,firingLine.isChecked(),status.isChecked(),extra,challenges.selected());
         });
     }
 
-    private boolean declare(int actor,JSONArray ids,String name,int count,int accuracy,String terrain,boolean entrenched,boolean spend) {
-        if(!host.save("declare_targets",actor,ids.toString(),name,count,accuracy,terrain,entrenched,spend))return false;
+    private boolean declare(int actor,JSONArray ids,String name,int count,int accuracy,String terrain,boolean entrenched,boolean spend,boolean firingLine,
+                            boolean useStatus,boolean extra,String challenges) {
+        if(!host.save("declare_targets",actor,ids.toString(),name,count,accuracy,terrain,entrenched,spend,firingLine,useStatus,extra,challenges))return false;
         resume(host.read("pending").toString());
         return true;
     }
@@ -253,6 +340,15 @@ final class CombatTray {
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         if (attack!=null) {
             tray.addJavascriptInterface(new Object() {
+                @JavascriptInterface public void guard(int id,String values) {
+                    host.runOnUiThread(()->{
+                        if (!dialog.isShowing()) return;
+                        if (host.save("guard",id,values)) {
+                            String saved=JSONObject.quote(host.read("pending").toString());
+                            tray.evaluateJavascript("rollSaved(false,"+saved+")",null);
+                        } else dialog.dismiss();
+                    });
+                }
                 @JavascriptInterface public void reflexes(String indices,int accuracy,String values) {
                     host.runOnUiThread(() -> {
                         if (!dialog.isShowing()) return;
@@ -287,16 +383,27 @@ final class CombatTray {
                         Toast.makeText(host,"Finish the roll and resolve any pending Disarm first.",Toast.LENGTH_LONG).show();
                         return;
                     }
-                    try { damage(attack,new JSONObject(json),dialog); }
+                    try {
+                        JSONObject roll = new JSONObject(json);
+                        JSONObject pending = new JSONObject(host.read("pending").toString());
+                        if (pending.optBoolean("extra_pending")) {
+                            if (host.save("roll_extra_dice",roll.getJSONArray("values").toString(),roll.getInt("accuracy"))) {
+                                String saved = JSONObject.quote(host.read("pending").toString());
+                                tray.evaluateJavascript("rollSaved(false,"+saved+")",null);
+                            } else dialog.dismiss();
+                            return;
+                        }
+                        damage(attack,roll,dialog);
+                    }
                     catch (JSONException e) { Toast.makeText(host,"Unable to read this roll.",Toast.LENGTH_SHORT).show(); }
                 }));
         String query=attack==null ? "" : "?attack=1&count="+count+"&accuracy="+accuracy+"&saved="+android.net.Uri.encode(host.read("pending").toString());
         tray.loadUrl("file:///android_asset/dice.html"+query);
     }
 
-    private boolean finishDamage(Attack a,Dialog tray,String values,int accuracy,int delta,boolean lethal,boolean escape,String destroy) {
+    private boolean finishDamage(Attack a,Dialog tray,String values,int accuracy,int delta,boolean lethal,boolean escape,String destroy,boolean respond) {
         if (!tray.isShowing() || !host.save("finish_attack",a.attacker,a.target,values,accuracy,delta,
-                a.weapon.get("name").toString(),escape,destroy)) return false;
+                a.weapon.get("name").toString(),escape,destroy,respond)) return false;
         tray.dismiss();
         if (escape) host.escaped(a.target);
         else if (lethal && a.target==0) host.garrisonDefeated(a.attacker);
@@ -319,13 +426,23 @@ final class CombatTray {
             modifiers.add(f.number("Damage modifier",0,-99,99));
             summaries.add(f.label(""));
         }
+        TextView responseHint=f.label("");
+        responseHint.setTextColor(ConsoleSkin.AMBER);
         String saved=roll.toString();
         Runnable refresh=()->{
             try {
                 String accuracy=attack.disarmed?offsets.toString():fields(f,terrain);
-                List<PyObject> rows=host.read("preview_group",saved,accuracy,fields(f,modifiers)).asList();
+                List<PyObject> review=host.read("group_review",saved,accuracy,fields(f,modifiers)).asList();
+                List<PyObject> rows=review.get(0).asList();
+                PyObject option=review.get(1);
+                f.alternative(option.get("label").toString());
+                String hint=option.get("hint").toString();
+                responseHint.setText(hint);
+                responseHint.setVisibility(hint.isEmpty() ? View.GONE : View.VISIBLE);
                 for(int i=0;i<rows.size();i++)summaries.get(i).setText(rows.get(i).get("summary").toString());
             } catch(IllegalArgumentException | com.chaquo.python.PyException e) {
+                f.alternative("");
+                responseHint.setVisibility(View.GONE);
                 for(TextView t:summaries)t.setText("Check adjustments before applying damage.");
             }
         };
@@ -337,7 +454,7 @@ final class CombatTray {
         for(EditText field:terrain)field.addTextChangedListener(watcher);
         for(EditText field:modifiers)field.addTextChangedListener(watcher);
         refresh.run();
-        f.show("Review targets","Apply all",()->{
+        f.showChoice("Review targets","Apply all",respond->{
             String accuracy=attack.disarmed?offsets.toString():fields(f,terrain);
             String damage=fields(f,modifiers);
             List<PyObject> rows;
@@ -345,18 +462,20 @@ final class CombatTray {
             catch(com.chaquo.python.PyException e){throw new IllegalArgumentException(e.getMessage());}
             for(PyObject row:rows)if(row.get("can_escape").toBoolean()){
                 host.askEscape(row.get("target_id").toInt(),escape->{
-                    if(finishGroup(attack,tray,rows,saved,accuracy,damage,escape))f.dismiss();
+                    if(finishGroup(attack,tray,rows,saved,accuracy,damage,escape,respond))f.dismiss();
                 });
                 return false;
             }
-            return finishGroup(attack,tray,rows,saved,accuracy,damage,false);
+            return finishGroup(attack,tray,rows,saved,accuracy,damage,false,respond);
         });
     }
 
     private boolean finishGroup(Attack attack,Dialog tray,List<PyObject> rows,String roll,
-                                String terrain,String damage,boolean escape){
-        if(!tray.isShowing() || !host.save("finish_group",roll,terrain,damage,escape))return false;
+                                String terrain,String damage,boolean escape,boolean respond){
+        if(!tray.isShowing() || !host.save("finish_group",roll,terrain,damage,escape,respond))return false;
         tray.dismiss();
+        if (respond) Toast.makeText(host, host.read("unit",attack.attacker).get("card").get("number").toString().equals("PA01-U03")
+                ? "Crowd Control · 1 card added to hand" : "Stunning Shot · Timeline updated",Toast.LENGTH_SHORT).show();
         boolean garrison=false;
         int defeated=0;
         for(PyObject row:rows)if(row.get("lethal").toBoolean()){
@@ -376,6 +495,7 @@ final class CombatTray {
             reviewGroup(a,pending,roll,tray);
             return;
         }
+        boolean canEscape=pending.getBoolean("can_escape");
         String destroy=roll.optString("destroy","");
         JSONObject choices=pending.getJSONObject("destroy_choices");
         if (choices.length()>0 && !choices.has(destroy)) {
@@ -389,7 +509,7 @@ final class CombatTray {
         String name=a.weapon.get("name").toString();
         int bonus=host.read("roll_bonus",a.attacker,name,values).toInt();
         int hits=host.read("attack_hits",values,accuracy,host.read("unit",a.attacker).get("card").get("number").toString()).toInt();
-        f.label(a.weapon.get("name")+" · TL paid "+a.weapon.get("timeline")+" · "+hits+" hits on "+(target==null?"Enemy Garrison":target.get("label"))+(bonus>0?" · Critical damage +"+bonus:""));
+        f.label(a.weapon.get("name")+" · TL paid "+a.weapon.get("timeline")+" · "+(hits+pending.optInt("extra_hits"))+" hits on "+(target==null?"Enemy Garrison":target.get("label"))+(bonus>0?" · Critical damage +"+bonus:""));
         if (!destroy.isEmpty()) f.label("Destroy one · "+choices.getString(destroy));
         if (!pending.getString("effect_note").isEmpty()) f.label(pending.getString("effect_note"));
         EditText modifier=f.number("Damage modifier",0,-99,99);
@@ -397,11 +517,14 @@ final class CombatTray {
         Runnable update=()-> {
             try {
                 int delta=Integer.parseInt(modifier.getText().toString());
-                if (delta < -99 || delta > 99) {preview.setText("Enter a modifier from −99 to +99."); return;}
+                if (delta < -99 || delta > 99) {f.alternative("");preview.setText("Enter a modifier from −99 to +99."); return;}
                 JSONObject p=new JSONObject(host.read("damage_preview",a.target,hits,delta,bonus,destroy).toString());
+                f.alternative(p.getString("response"));
+                String hint=p.getString("hint");
                 preview.setText("Fracture +"+p.getInt("fracture")+"  ·  Shields block "+p.getInt("shields")
-                        +"  ·  "+p.getInt("hp_loss")+" damage\n"+(p.getBoolean("defeat")?(target==null?"Remove Garrison · +2 VP":target.get("defeat_summary").toString()):p.getInt("remaining")+" HP remaining"));
-            } catch (NumberFormatException|JSONException e) {preview.setText("Enter a whole damage modifier.");}
+                        +"  ·  "+p.getInt("hp_loss")+" damage\n"+(p.getBoolean("defeat")?(target==null?"Remove Garrison · +2 VP":pending.getString("defeat_summary")):p.getInt("remaining")+" HP remaining")
+                        +(hint.isEmpty() ? "" : "\n"+hint));
+            } catch (NumberFormatException|JSONException e) {f.alternative("");preview.setText("Enter a whole damage modifier.");}
         };
         modifier.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s,int st,int c,int a){}
@@ -409,20 +532,20 @@ final class CombatTray {
             public void afterTextChanged(android.text.Editable s){}
         });
         update.run();
-        f.show("Apply combat damage","Apply damage",() -> {
+        f.showChoice("Apply combat damage","Apply damage",respond -> {
             if (!tray.isShowing()) return true;
             int delta=f.value(modifier,-99,99);
             boolean defeated;
             try {
                 defeated=new JSONObject(host.read("damage_preview",a.target,hits,delta,bonus,destroy).toString()).getBoolean("defeat");
             } catch(JSONException e) { throw new IllegalStateException(e); }
-            if (defeated && target!=null && target.get("can_escape").toBoolean()) {
+            if (defeated && target!=null && canEscape) {
                 host.askEscape(a.target,escape->{
-                    if (finishDamage(a,tray,values,accuracy,delta,true,escape,destroy)) f.dismiss();
+                    if (finishDamage(a,tray,values,accuracy,delta,true,escape,destroy,respond)) f.dismiss();
                 });
                 return false;
             }
-            return finishDamage(a,tray,values,accuracy,delta,defeated,false,destroy);
+            return finishDamage(a,tray,values,accuracy,delta,defeated,false,destroy,respond);
         });
     }
 }

@@ -118,7 +118,13 @@ class MatchStore:
             elif current:
                 if current[1] == payload:
                     return expected_revision
-                previous_attack = json.loads(current[1]).get("pending_attack")
+                previous = json.loads(current[1])
+                previous_attack = previous.get("pending_attack")
+                # A response consumes its own entry. Any other saved action passes
+                # the remaining Responses without an explicit "Done" prompt.
+                if match.responses and match.responses == previous.get("responses"):
+                    match.responses.clear()
+                    payload = match.to_json()
                 continuing = previous_attack and getattr(match, "_attack_continuation", False)
                 if previous_attack and not continuing:
                     # An independent edit ends the interrupted attack. Undo restores it.

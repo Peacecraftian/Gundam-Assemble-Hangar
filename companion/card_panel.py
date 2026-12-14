@@ -11,6 +11,16 @@ WELL = "#1B1A19"
 TRACK = "#272523"
 
 
+def eligibility_bezel(art):
+    """Seat the complete card inside a two-pixel graphite rim."""
+    frame = _tile((art.width + 6, art.height + 6), (
+        (0, 0, 0, 7, "#100F0E"), (1, 1, 1, 6, "#918474"), (3, 3, 3, 4, WELL),
+    ), 0)
+    mask = _tile(art.size, ((0, 0, 0, 4, "white"),), 0).getchannel("A")
+    frame.paste(art, (3, 3), ImageChops.multiply(art.getchannel("A"), mask))
+    return frame
+
+
 def card_shadow(width, height):
     shadow = Image.new("RGBA", (width + 12, height + 12))
     ImageDraw.Draw(shadow).rounded_rectangle((5, 8, width + 6, height + 9), radius=6, fill="#060402ED")
@@ -48,6 +58,7 @@ def _shade(image, lighting):
     return rgb
 
 
+PLAYER_FACE = ("#1D393A", "#4B2823")
 PLAYER_INK = ("#E2F0E8", "#FFD9C4")
 PLAYER_TAG = "#EAC597"
 
@@ -68,18 +79,20 @@ _RIVET = _brass_rivet(7)
 _SMALL_RIVET = _brass_rivet(5)
 
 
-def player_plate(width, height, side):
+def player_plate(width, height, side, *, editable=False):
     """Smooth team enamel with a bright top lip and a recessed lower edge."""
-    rim, light, face, shade = (
-        ("#537571", "#385B59", "#1D393A", "#0D2021"),
-        ("#965E4C", "#713D32", "#4B2823", "#261512"),
+    rim, light, shade = (
+        ("#537571", "#385B59", "#0D2021"),
+        ("#965E4C", "#713D32", "#261512"),
     )[side]
     plate = _tile((width, height), (
         (0, 0, 0, 6, "#100F0E"), (1, 1, 2, 5, rim), (2, 2, 2, 4, shade),
-        (3, 3, 4, 3, light), (3, 4, 4, 3, face),
+        (3, 3, 4, 3, light), (3, 4, 4, 3, PLAYER_FACE[side]),
     ), 0)
-    lighting = Image.linear_gradient("L").resize(plate.size).point(lambda v: 135 - v / 18)
-    plate = _shade(plate, lighting)
+    # Tk entries have opaque backgrounds. Keep their enamel uniform between the bevels.
+    if not editable:
+        lighting = Image.linear_gradient("L").resize(plate.size).point(lambda v: 135 - v / 18)
+        plate = _shade(plate, lighting)
     if min(width, height) >= 26:
         rivet = _SMALL_RIVET if height < 60 else _RIVET
         for x in (5, width - 5 - rivet.width):

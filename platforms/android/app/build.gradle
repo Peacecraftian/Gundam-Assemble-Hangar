@@ -10,8 +10,8 @@ android {
         applicationId 'app.hangar.prototype'
         minSdk 24
         targetSdk 35
-        versionCode 10400
-        versionName '1.4.0'
+        versionCode 10401
+        versionName '1.4.1'
         ndk { abiFilters 'x86_64', 'arm64-v8a' }
     }
     sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/hangarAssets')
@@ -25,8 +25,8 @@ chaquopy {
     sourceSets.main {
         srcDir shared
         include 'companion/__init__.py', 'companion/catalog.py', 'companion/match.py',
-                'companion/storage.py', 'companion/file_hash.py', 'companion/scenarios.py',
-                'companion/battlefield_stars.py', 'companion/attacks.py', 'companion/abilities.py', 'tablet.py'
+                'companion/storage.py', 'companion/decks.py', 'companion/file_hash.py', 'companion/scenarios.py',
+                'companion/battlefield_stars.py', 'companion/attacks.py', 'companion/activation.py', 'companion/abilities.py', 'tablet.py'
     }
 }
 def prepareCards = tasks.register('prepareHangarAssets', Sync) {

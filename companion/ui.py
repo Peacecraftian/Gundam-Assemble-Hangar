@@ -2,7 +2,7 @@ import sqlite3
 import tkinter as tk
 from copy import deepcopy
 from functools import partial
-from tkinter import font, messagebox, ttk
+from tkinter import font, ttk
 
 from .artwork import PhotoCache, decal_art, objective_art, round_arrow_art
 from .attacks import load_attacks
@@ -13,7 +13,7 @@ from .battlefield import BattlefieldScreen
 from .catalog import ROUNDS, load_remote_weapons, load_tactics, load_unit_forms
 from Video.playback import DeploymentOverlay
 from .dialogs import (
-    Dialog, SetupScreen, show_card, show_finish, show_history, spinner,
+    Dialog, SetupScreen, messagebox, show_card, show_finish, show_history,
     table,
 )
 from .touch_actions import TouchDicePrompt as DicePrompt, TouchTimelineAction as TimelineActionDialog
@@ -24,7 +24,7 @@ from .match import GARRISON_DEFEAT, GARRISON_RESCUE, UNIT_DEFEAT
 from .storage import SaveConflict
 from .tactics import TacticsScreen
 from .theme import (
-    FooterButton,
+    AMBER, FooterButton,
     BATTLEFIELD, CELL, DANGER, DISABLED, INK, HANGARS, MATCH_CONSOLE, MISSION_SORTIE, MUTED, PRODUCT, READY, TACTICS, app_cursor, draw_phase_led,
     families, leave_fullscreen, nameplate, panel_heading, setup_theme,
 )
@@ -327,26 +327,28 @@ class Companion:
             arrow.focus_set()
 
     def jump_cursor(self):
+        from .overlay import section
+        from .touch_service import ChoiceRow
+
         dialog = Dialog(self.root, "Jump To Phase And Round")
-        dialog.workspace.caption(dialog.body, "Set Current Timeline Position").grid(
-            row=0, columnspan=2, sticky="w",
-        )
-        phase = tk.StringVar(value=str(self.match.phase))
-        round_number = tk.StringVar(value=str(self.match.round))
-        for row, label, value, limit in (
+        phase = tk.StringVar(dialog.window, str(self.match.phase))
+        round_number = tk.StringVar(dialog.window, str(self.match.round))
+        dialog.read_only, dialog.inputs, dialog.app = False, [], self
+        for number, label, value, limit in (
             (1, "Phase", phase, self.match.phases), (2, "Round", round_number, ROUNDS),
         ):
-            dialog.workspace.caption(dialog.body, label, "FieldLabel.TLabel").grid(
-                row=row, column=0, sticky="w", pady=4, padx=(0, 12),
-            )
-            spinner(dialog.body, value, 1, limit).grid(row=row, column=1, sticky="ew", pady=4)
+            panel = ttk.Frame(dialog.body, style="Panel.TFrame", padding=14)
+            panel.pack(fill="x", pady=4)
+            section(panel, number, label)
+            row = ChoiceRow(panel, dialog, value, range(1, limit+1), stretch=True, padded=number == 2)
+            row.pack(fill="x")
 
         def jump():
             if self.edit(lambda draft: draft.set_cursor(phase.get(), round_number.get()), dialog.window):
                 dialog.window.destroy()
 
         dialog.buttons("Set Current", jump)
-        dialog.show()
+        dialog.show((700, 380))
 
     def timeline(self):
         _, mono = families(self.root)
@@ -355,6 +357,8 @@ class Companion:
         style.configure("Timeline.Rail.TLabel", background=PLATE, foreground="#FFEDD1")
         style.configure("Timeline.RailMeta.TLabel", background=PLATE, foreground="#EAD7BE")
         style.configure("Timeline.Card.Compact.TButton", background=PLATE)
+        # Use the amber cap with the same compact font and padding in both states.
+        style.layout("Active.Timeline.Card.Compact.TButton", style.layout("Card.Service.TButton"))
         panel = ttk.Frame(self.view, style="TimelinePlate.TFrame", padding=(12, 7))
         panel.grid(row=2, column=0, sticky="nsew", pady=(0, MATCH_SECTION_GAP))
         header = ttk.Frame(panel, style="CardFill.TFrame", padding=(4, 3))
@@ -366,20 +370,47 @@ class Companion:
                 [unit for unit in self.match.timeline_units if unit.phase != self.match.phase]),
         )
         self.other_phases_button.pack(side="right")
-        self.timeline_hint = ttk.Label(header, style="Timeline.RailMeta.TLabel")
-        self.timeline_hint.pack(side="left", padx=9)
+        self.activation_button = ttk.Button(header, command=self.toggle_activation, width=14)
+        self.activation_button.pack(side="left", padx=(10, 0))
+        self.response_button = ttk.Button(header, style="Timeline.Card.Compact.TButton", command=self.respond)
+        self.timeline_hint = ttk.Label(header, style="Timeline.RailMeta.TLabel", width=1)
+        self.timeline_hint.pack(side="left", expand=True, fill="x", padx=9)
+        self.timeline_hint.bind("<ButtonRelease-1>", lambda e: self.match.active_id and self.select_unit(self.match.active_id))
         self.refresh_timeline_header()
         self.track = Timeline(panel, self)
         self.track.pack(fill="both", expand=True)
+
+    def respond(self):
+        from .ability_dialog import choose_response
+        choose_response(self)
 
     def refresh_timeline_header(self):
         match = self.match
         hint = f"Phase {match.phase} of {match.phases} · Round {match.round}"
         if match.winner is None:
             hint += "  /  Drag within a lane  ·  Scroll crowded stacks"
-        self.timeline_hint.configure(text=hint)
+        selected = self.selected_unit()
+        active = match.active_id == selected.id
+        if match.activation:
+            hint = match.activation_label
+        responders = match.response_units()
+        if responders:
+            self.response_button.configure(text=f"Respond ({len(responders)})")
+            self.response_button.pack(side="left", before=self.timeline_hint, padx=(8, 0))
+        else:
+            self.response_button.pack_forget()
+        self.timeline_hint.configure(text=hint, foreground=AMBER if match.activation else "#EAD7BE")
+        self.activation_button.configure(text="End activation" if active else "Activate",
+                                         style="Active.Timeline.Card.Compact.TButton" if active else "Timeline.Card.Compact.TButton")
+        enabled = match.winner is None and selected.operational and not match.pending_attack
+        self.activation_button.state(["!disabled"] if enabled else ["disabled"])
         other = sum(unit.phase != match.phase for unit in match.timeline_units)
         self.other_phases_button.configure(text=f"Other Phases ({other})")
+
+    def toggle_activation(self):
+        uid = self.selected_id
+        if self.edit(lambda match: match.toggle_activation(uid), self.root):
+            self.announce("●  " + (self.match.activation_label or "Activation ended · Manual play"))
 
     def can_refresh_console(self, previous):
         """Only reuse widgets when the screen's structure and roster are unchanged."""
@@ -409,7 +440,8 @@ class Companion:
             for direction, button in ((-1, self.previous_round), (1, self.next_round)):
                 button.state(["disabled"] if match.adjacent_cursor(direction) is None else ["!disabled"])
         position = lambda unit: (unit.phase, unit.round, unit.stack, unit.disabled, unit.card.number)
-        if cursor_changed or any(position(a) != position(b) for a, b in zip(previous.units, match.units)):
+        actor_changed = previous.active_id != match.active_id
+        if actor_changed or cursor_changed or any(position(a) != position(b) for a, b in zip(previous.units, match.units)):
             self.track.draw()
         self.refresh_timeline_header()
         # A Timeline-only move does not alter Hangar art or the featured card.
@@ -419,9 +451,10 @@ class Companion:
                    if visible(before) != visible(after)]
         for side in {unit.player for unit in changed}:
             self.player_hangars[side].draw()
-        if any(unit.id == self.selected_id for unit in changed):
+        if actor_changed or any(unit.id == self.selected_id for unit in changed):
             self.preview.draw()
-        elif bool(previous.pending_attack) != bool(match.pending_attack):
+        elif (bool(previous.pending_attack) != bool(match.pending_attack)
+              or previous.repeat_weapon(self.selected_id) != match.repeat_weapon(self.selected_id)):
             self.preview.refresh_ability()
         self.undo_button.state(["!disabled"] if self.store.can_undo() else ["disabled"])
 
@@ -436,7 +469,6 @@ class Companion:
 
     def show_unit_list(self, title, column, rows):
         dialog = Dialog(self.root, title)
-        dialog.workspace.caption(dialog.body, title).pack(anchor="w")
         frame, tree = table(dialog.body, (column, ("name", "Unit", 320, True)), height=8)
         frame.pack(fill="both", expand=True, pady=(6, 0))
         for unit, value in rows:
@@ -489,6 +521,7 @@ class Companion:
             return
         previous = self.selected_unit()
         self.selected_id = unit_id
+        self.refresh_timeline_header()
         self.preview.draw()
         for side in {previous.player, self.selected_unit().player}:
             self.player_hangars[side].draw()
@@ -569,6 +602,8 @@ class Companion:
                           pending['accuracy'], actor.player, app=self, attacker=actor,
                           target=self.match.attack_target(pending['target']), weapon=weapon, revision=self.revision)
             return
+        if profile is None and (repeat := self.match.repeat_weapon(unit.id)):
+            profile = next((w for w in profiles if w.name == repeat), None)
         if profiles and (profile is None or profile in profiles):
             DicePrompt(parent or self.root, unit=unit, profiles=profiles, selected=profile, app=self)
 
@@ -608,8 +643,8 @@ class Companion:
             self.refresh_console(previous)
         else:
             refresh()
-            self.undo_button.state(["!disabled"] if self.store.can_undo() else ["disabled"])
             if self.active_workspace == MATCH_CONSOLE:
+                self.undo_button.state(["!disabled"] if self.store.can_undo() else ["disabled"])
                 self.refresh_timeline_header()
         self.announce("●  Match saved")
         return True

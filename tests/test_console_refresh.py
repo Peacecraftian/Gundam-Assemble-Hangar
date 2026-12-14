@@ -1,4 +1,5 @@
 import tempfile
+import tkinter as tk
 import unittest
 from copy import deepcopy
 from pathlib import Path
@@ -7,7 +8,7 @@ from unittest.mock import Mock
 from companion.catalog import load_catalog
 from companion.match import GARRISON_DEFEAT, Match
 from companion.storage import MatchStore
-from companion.theme import MATCH_CONSOLE, TACTICS
+from companion.theme import MATCH_CONSOLE, TACTICS, setup_theme
 from companion.ui import Companion
 
 
@@ -34,6 +35,8 @@ class ConsoleRefreshTests(unittest.TestCase):
         app.undo_button = Mock()
         app.other_phases_button = Mock()
         app.timeline_hint = Mock()
+        app.activation_button = Mock()
+        app.response_button = Mock()
         app.round_label = Mock()
         app.previous_round = Mock()
         app.next_round = Mock()
@@ -134,6 +137,42 @@ class ConsoleRefreshTests(unittest.TestCase):
         app.active_workspace = TACTICS
         app.edit(lambda match: match.record_score(1, 1, 1, "Score"), app.root)
         app.render.assert_called_once()
+
+    def test_activation_keeps_timeline_header_size(self):
+        app = self.app
+        try:
+            root = tk.Tk()
+        except tk.TclError as error:
+            self.skipTest(str(error))
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        setup_theme(root)
+        app.root = app.view = root
+        app.timeline()
+        app.track.draw = Mock()
+
+        def measure(label):
+            root.update_idletasks()
+            self.assertEqual(app.activation_button.cget("text"), label)
+            return [(w.winfo_reqwidth(), w.winfo_reqheight())
+                    for w in (app.activation_button, app.track.master)]
+
+        initial = measure("Activate")
+        app.activation_button.invoke()
+        self.assertEqual(measure("End activation"), initial)
+        app.activation_button.invoke()
+        self.assertEqual(measure("Activate"), initial)
+
+    def test_inspection_is_independent_of_activation_and_undo(self):
+        app = self.app
+        app.toggle_activation()
+        revision = app.revision
+        app.select_unit(2)
+        self.assertEqual((app.match.active_id, app.revision), (1, revision))
+        app.toggle_activation()
+        self.assertEqual(app.match.active_id, 2)
+        app.undo()
+        self.assertEqual((app.match.active_id, app.selected_id), (1, 2))
 
     def test_noop_save_does_not_redraw_or_add_undo(self):
         app = self.app

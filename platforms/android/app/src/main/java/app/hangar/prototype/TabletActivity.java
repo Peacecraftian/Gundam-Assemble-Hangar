@@ -130,6 +130,11 @@ public final class TabletActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
         super.onActivityResult(request,result,data);
         if (request==TACTICS_REQUEST) {
+            session.callAttr("reload_match");
+            if(match()!=null && sortie==null && battlefield==null) {
+                refreshTimeline();
+                refresh(false);
+            }
             if(result==RESULT_OK && data!=null) navigate(data.getIntExtra("tab",3));
             return;
         }
@@ -201,6 +206,8 @@ public final class TabletActivity extends Activity {
             public void select(int id) { TabletActivity.this.select(id); }
             public void inspect(int id) { select(id); menus.service(); }
             public void schedule() { menus.schedule(); }
+            public void activate() { save("toggle_activation",selected); }
+            public void respond() { AbilityForm.respond(TabletActivity.this); }
             public void otherPhases() { menus.otherPhases(); }
             public void move(int id,int round,int position) {
                 if (active()) save("schedule",id,match().get("phase").toInt(),round,position);
@@ -250,7 +257,7 @@ public final class TabletActivity extends Activity {
             if (unit().get("deployed").toBoolean()) AbilityForm.open(this);
             else deploySelected();
         });
-        attack=button(actions,"Attack",()->combat.attack(0));
+        attack=button(actions,"Attack",()->combat.attack(-1));
         squadHasRemoteSystems = false;
         for (PyObject member : units()) {
             if (!read("systems", member.get("id").toInt()).asList().isEmpty()) {
@@ -393,7 +400,7 @@ public final class TabletActivity extends Activity {
     private void deploySelected(){
         if (!active() || unit().get("deployed").toBoolean()) return;
         final int actor=selected;
-        ConsoleSkin.dialog(this).setTitle("Deploy "+unit().get("label"))
+        ConsoleSkin.dialog(this).player(owner(),playerName(owner())).setTitle("Deploy "+unit().get("label"))
                 .setMessage((unit().get("fueled").toBoolean() ? "Fueled · Deploy to gain 1 Energy.\n\n" : "")
                         +"If both deployment and an Advance to a legal hex are blocked, Energize and remain in Reserve.")
                 .setNegativeButton("Cancel",null)
@@ -416,7 +423,7 @@ public final class TabletActivity extends Activity {
             if (unit.get("player").toInt()==eligibleSide && unit.get("operational").toBoolean()) {
                 ids.add(id);
                 choices.add(unit);
-                String name=playerName(unit.get("player").toInt())+" · "+unit.get("label");
+                String name=unit.get("card").get("name").toString();
                 String penalty=command==Command.UNIT_DEFEAT && unit.get("defeat_penalty").toInt()==1
                         ? " · Basic Model · TL +1" : "";
                 labels.add(name+penalty); systems.add(null);
@@ -429,43 +436,68 @@ public final class TabletActivity extends Activity {
             }
         }
         if (ids.isEmpty()) return;
-        int initial = Math.max(0, ids.indexOf(selected));
-        ConsoleSkin.dialog(this).setTitle(command.label + " · Select a deployed unit")
-                .setSingleChoiceItems(new UnitChoices(this,choices,android.R.layout.simple_list_item_single_choice,labels), initial, null)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton(command.label, (dialog, which) -> {
-                    int row = ((AlertDialog)dialog).getListView().getCheckedItemPosition();
-                    int id = ids.get(row);
-                    if (systems.get(row)!=null) {
-                        if (save("defeat_system",id,systems.get(row))) unitDefeated(id);
-                        return;
-                    }
-                    if (command == Command.UNIT_DEFEAT && !session.callAttr("unit",id).get("remote_weapon_hp").asMap().isEmpty()) {
-                        menus.defeatWithSystems(id);
-                        return;
-                    }
-                    if (command==Command.UNIT_DEFEAT && choices.get(row).get("can_escape").toBoolean()) {
-                        askEscape(id, escape -> {
-                            if (!save(command.method,id,"[]",escape)) return;
-                            if (escape) escaped(id);
-                            else unitDefeated(id);
-                        });
-                        return;
-                    }
-                    if (command==Command.DEFEAT) {
-                        ConsoleForm cost=new ConsoleForm(this);
-                        android.widget.EditText tl=cost.number("Unpaid TL (0 if already paid)",0,0,99);
-                        cost.show("Tabletop Garrison defeat · +2 VP","Record defeat",()->{
-                            if (!save(command.method,id,cost.value(tl,0,99))) return false;
-                            garrisonDefeated(id); return true;
-                        });
-                        return;
-                    }
-                    if (!save(command.method, id)) return;
-                    select(id);
-                    if (command == Command.UNIT_DEFEAT) marquee("Unit defeated", "UNIT-DEFEATED.webp", 6600);
-                    else playEffect(command);
-                }).show();
+        int preferred = command==Command.UNIT_DEFEAT ? selected
+                : match().callAttr("preferred_actor",side,selected).toInt();
+        int initial = Math.max(0, ids.indexOf(preferred));
+        ConsoleForm form = new ConsoleForm(this);
+        form.player(side);
+        String prompt = command==Command.DEFEAT ? "Choose attacker" :
+                command==Command.UNIT_DEFEAT ? "Choose defeated target" : "Choose acting unit";
+        java.util.function.IntSupplier selectedRow = form.roster(prompt,choices,labels,systems,initial);
+        EditText cost = command==Command.DEFEAT ? form.number("Unpaid TL (0 if already paid)",0,0,99) : null;
+        if (command==Command.DEFEAT || command==Command.RESCUE) form.projection(side,null,null,2);
+        String action = command==Command.DEFEAT || command==Command.UNIT_DEFEAT ? "Record defeat" :
+                command==Command.RESCUE ? "Record rescue" : command.label;
+        CheckBox maneuver = command==Command.RESCUE ? new CheckBox(this) : null;
+        if (maneuver!=null) {
+            maneuver.setText("Rescue Maneuver · 1 Energy · TL 0 · Check Range 3 and line of sight");
+            maneuver.setTextColor(ConsoleSkin.AMBER);
+            maneuver.setMinHeight(dp(48));
+            form.body.addView(maneuver);
+            maneuver.setOnCheckedChangeListener((v,on)->form.regularLabel(on ? "Record maneuver" : "Record rescue"));
+            form.onRosterChange(()->{
+                int id=ids.get(selectedRow.getAsInt());
+                form.alternative(match().callAttr("rescue_reward",id).toString());
+                boolean allowed=match().callAttr("can_rescue_maneuver",id).toBoolean();
+                if (!allowed) maneuver.setChecked(false);
+                maneuver.setVisibility(allowed ? View.VISIBLE : View.GONE);
+            });
+        }
+        form.showChoice(command.label,action,reward->{
+            int row=selectedRow.getAsInt();
+            int id=ids.get(row);
+            if (systems.get(row)!=null) {
+                if (!save("defeat_system",id,systems.get(row))) return false;
+                unitDefeated(id);
+                return true;
+            }
+            if (command==Command.UNIT_DEFEAT && !session.callAttr("unit",id).get("remote_weapon_hp").asMap().isEmpty()) {
+                menus.defeatWithSystems(id);
+                return true;
+            }
+            if (command==Command.UNIT_DEFEAT && choices.get(row).get("can_escape").toBoolean()) {
+                askEscape(id, escape -> {
+                    if (!save(command.method,id,"[]",escape)) return;
+                    if (escape) escaped(id);
+                    else unitDefeated(id);
+                });
+                return true;
+            }
+            if (command==Command.DEFEAT) {
+                if (!save(command.method,id,form.value(cost,0,99))) return false;
+                garrisonDefeated(id);
+                return true;
+            }
+            if (command==Command.RESCUE) {
+                if (!save(command.method,id,reward,maneuver.isChecked())) return false;
+                String notice=match().callAttr("rescue_notice",id).toString();
+                if (!notice.isEmpty()) android.widget.Toast.makeText(this,notice,android.widget.Toast.LENGTH_LONG).show();
+            } else if (!save(command.method,id)) return false;
+            select(id);
+            if (command==Command.UNIT_DEFEAT) marquee("Unit defeated","UNIT-DEFEATED.webp",6600);
+            else playEffect(command);
+            return true;
+        });
     }
 
     private void dismissEffect() {
@@ -488,7 +520,7 @@ public final class TabletActivity extends Activity {
     interface EscapeChoice { void choose(boolean spend); }
     void askEscape(int id, EscapeChoice choice) {
         PyObject target=read("unit",id);
-        ConsoleSkin.dialog(this).setTitle("Emergency Escape · "+target.get("label"))
+        ConsoleSkin.dialog(this).player(target.get("player").toInt(),playerName(target.get("player").toInt())).setTitle("Emergency Escape · "+target.get("label"))
                 .setMessage("Spend 1 Energy to become Zeong Head at 3 HP. Keep the same Timeline position, upgrades and statuses. No VP awarded.\n\nAccept defeat to return Zeong to Reserve, advance 2 spaces and award 9 VP.")
                 .setNeutralButton("Cancel",null)
                 .setNegativeButton("Accept defeat",(d,w)->choice.choose(false))
@@ -582,13 +614,12 @@ public final class TabletActivity extends Activity {
         if(last<phases)leds.append("…");
         phaseLights.setText(leds);phaseLights.setContentDescription("Phase "+phase+" of "+phases);
         timeline.showUnits(match.get("timeline_units").asList(),phase,match.get("round").toInt());
-        timeline.highlight(selected);
     }
 
     int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private void select(int id) {
         if(id!=selected && actionEffect!=null && actionEffect.getParent()==cardStage)dismissEffect();
-        selected=id;timeline.highlight(id);refresh(true);
+        selected=id;refresh(true);
     }
     private Button footerButton(LinearLayout row, String text, Runnable action) {
         return addButton(row, text, action, ConsoleSkin.button(this, ConsoleSkin.COMPACT_FACE_INSET_DP), 48);
@@ -629,6 +660,10 @@ public final class TabletActivity extends Activity {
         deploy.setText(enabled ? (deployed ? "Ability" : "Deploy") : "Disabled");
         boolean live = active();
         deploy.setEnabled(live && enabled && (!deployed || match().get("pending_attack")==null));
+        int activeId=match().get("active_id").toInt();
+        timeline.activationState(selected,activeId,match().get("activation_label").toString(),
+                live && deployed && enabled && match().get("pending_attack")==null,
+                match().callAttr("response_units").asList().size());
         timeline.updateScheduleLink(live && enabled,unit.get("label").toString());
         previous.setEnabled(live && match().callAttr("adjacent_cursor",-1)!=null);
         next.setEnabled(live && match().callAttr("adjacent_cursor",1)!=null);
@@ -637,6 +672,8 @@ public final class TabletActivity extends Activity {
         card.setWeapons(weapons);
         weaponHint.setVisibility(weapons.isEmpty() ? View.INVISIBLE : View.VISIBLE);
         attack.setEnabled(!weapons.isEmpty());
+        boolean repeat = !match().callAttr("repeat_weapon",selected).toString().isEmpty();
+        attack.setText(repeat ? "Repeat" : "Attack");
         // Keep the action row stable for matches that use a remote system.
         if (squadHasRemoteSystems) {
             remote.setVisibility(read("systems", selected).asList().isEmpty() ? View.INVISIBLE : View.VISIBLE);
@@ -656,8 +693,8 @@ public final class TabletActivity extends Activity {
         boolean[] deployedSide={false,false};
         for(PyObject actor:units()) if(actor.get("operational").toBoolean()) deployedSide[actor.get("player").toInt()]=true;
         for(Button b:unitActions) b.setEnabled(live && deployedSide[(Integer)b.getTag()]);
-        title.setText(unit.get("label").toString());
-        title.setTextColor(session.callAttr("unit", selected).get("player").toInt() == 0 ? 0xff77d6c1 : 0xffff9b88);
+        title.setText((activeId==selected ? "ACTIVE · " : "")+unit.get("label").toString());
+        title.setTextColor(activeId==selected ? ConsoleSkin.AMBER : owner()==0 ? 0xff77d6c1 : 0xffff9b88);
         int health=unit.get("hp").toInt(),en=unit.get("energy").toInt();
         vitalSteps[0].setEnabled(live && enabled && health>0);vitalSteps[1].setEnabled(live && enabled && health<details.get("hp").toInt());
         vitalSteps[2].setEnabled(live && enabled && en>0);vitalSteps[3].setEnabled(live && enabled && en<Integer.MAX_VALUE);

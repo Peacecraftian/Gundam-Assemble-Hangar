@@ -34,7 +34,6 @@ class TextKeyboard(Dialog):
         self.root = parent._root()
         self.root.touch_keyboard = self
         heading, mono = families(parent)
-        self.workspace.caption(self.body, title, 'InputTitle.TLabel').pack(anchor='w', pady=(0, 10))
         if multiline:
             editor = ttk.Frame(self.body, style='PanelFill.TFrame')
             editor.pack(fill='both', expand=True, pady=(0, 10))
@@ -62,9 +61,7 @@ class TextKeyboard(Dialog):
         self.keys.pack(fill='x')
         self.buttons_by_key = {}
         self.build_keys()
-        self.done = ttk.Button(self.footer, text='Done', style='Input.Primary.TButton', command=self.accept)
-        self.done.pack(side='right')
-        ttk.Button(self.footer, text='Cancel', style='Input.Quiet.TButton', command=self.cancel).pack(side='right', padx=(0, 10))
+        self.done = self.buttons('Done', self.accept)
         self.trace = self.value.trace_add('write', self.refresh)
         self.window.bind('<Destroy>', self.cleanup, add='+')
         def finish(_event):

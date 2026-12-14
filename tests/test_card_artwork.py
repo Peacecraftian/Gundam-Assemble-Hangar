@@ -11,6 +11,7 @@ from companion.artwork import fitted_card, hangar_card
 from companion.card_display import build_display_cache, load_display_image, read_manifest
 from companion.catalog import (ASSETS, TACTICS_CARDS, UNIT_CARDS, card_source_directory, load_card_image,
                                load_catalog, load_remote_weapons, load_tactics)
+from companion.deck_panel import eligibility_card, thumbnail
 from companion.tactics_art import tactics_fan_card
 
 
@@ -21,6 +22,39 @@ class CardArtworkTests(unittest.TestCase):
         self.root = Path(directory.name)
         for folder in (UNIT_CARDS, TACTICS_CARDS):
             (self.root / folder / "PNG").mkdir(parents=True)
+
+    def test_hand_thumbnail_preserves_the_top_and_bottom_of_the_card(self):
+        front = Image.new("RGB", (100, 140), "navy")
+        draw = ImageDraw.Draw(front)
+        draw.rectangle((0, 0, 99, 15), fill="red")
+        draw.rectangle((0, 124, 99, 139), fill="yellow")
+        with patch("companion.deck_panel.fan_art", return_value=front):
+            for height in (35, 70):
+                face = thumbnail("hand-test.webp", height)
+                self.assertEqual(face.size, (height * 5 // 7, height))
+                self.assertEqual(face.getpixel((face.width // 2, 0)), (255, 0, 0))
+                self.assertEqual(face.getpixel((face.width // 2, height-1)), (255, 255, 0))
+
+    def test_eligibility_frames_the_entire_sortie_front_and_falls_back_to_print(self):
+        front = Image.new("RGBA", (200, 140), "navy")
+        ImageDraw.Draw(front).rectangle((0, 120, 199, 139), fill="yellow")
+        printed = Image.new("RGBA", (100, 70), "red")
+        with patch("companion.deck_panel.sortie_art", return_value=front) as full, \
+                patch("companion.deck_panel.unit_preview_art", return_value=printed) as preview:
+            framed = eligibility_card("unit.webp", (106, 120))
+            full.assert_called_once_with("unit.webp")
+            preview.assert_not_called()
+            self.assertEqual(framed.size, (106, 76))
+            self.assertEqual(framed.getpixel((53, 71)), (255, 255, 0, 255))
+            self.assertLess(framed.getpixel((0, 0))[3], 10)
+            # A dark seat, two light rim pixels, then the illustration.
+            self.assertEqual([framed.getpixel((53, y))[0] > 100 for y in range(4)],
+                             [False, True, True, False])
+            full.return_value = None
+            framed = eligibility_card("other.webp", (150, 76))
+            preview.assert_called_once_with("other.webp")
+            self.assertEqual(framed.size, (106, 76))
+            self.assertEqual(framed.getpixel((53, 38)), (255, 0, 0, 255))
 
     def test_both_card_sets_prefer_png_and_fall_back_to_readable_webp(self):
         for folder, number, filename in (

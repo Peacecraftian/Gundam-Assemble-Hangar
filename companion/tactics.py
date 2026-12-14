@@ -116,6 +116,14 @@ class TacticsScreen:
         self.results = ttk.Frame(self.canvas, style='Rail.TFrame', padding=3)
         self.result_buttons = []
         self.result_window = self.canvas.create_window(0, 0, window=self.results, anchor='n', state='hidden')
+        self.deck = None
+        if getattr(app, 'match', None) is not None:
+            from .deck_panel import DeckPanel
+            self.deck = DeckPanel(self, app)
+            pool = self.deck.library()
+            self.rails = pool[::2], pool[1::2]
+            self.results.lift()
+            self.canvas.tag_bind('preview', '<ButtonRelease-1>', self.inspect)
         self.search_trace = self.query.trace_add('write', self.search)
         self.entry.bind('<Return>', self.choose_match)
         self.entry.bind('<Down>', self.focus_results)
@@ -131,6 +139,39 @@ class TacticsScreen:
         self.canvas.bind('<Unmap>', self.cancel_gesture)
         self.canvas.bind("<Destroy>", self.cancel, add="+")
 
+    def inspect(self, _event):
+        if not self.selected or self.animation_job is not None or self.fan_press:
+            return
+        from .dialogs import Dialog
+        from .overlay import action
+        card = self.cards[self.selected]
+        dialog = Dialog(self.canvas.winfo_toplevel(), f'{card.name}  ·  {self.selected}')
+        art = tactics_preview_card(card.image, (900, max(240, self.canvas.winfo_screenheight()-275)))
+        if art is None:
+            dialog.cancel()
+            return
+        photo = ImageTk.PhotoImage(art, master=dialog.window)
+        label = tk.Label(dialog.body, image=photo, background='#100F0E')
+        label.photo = photo
+        label.pack(fill='both', expand=True)
+        label.bind('<ButtonRelease-1>', lambda e: dialog.cancel())
+        action(dialog.footer, 'Close', dialog.cancel)
+        dialog.show()
+
+    def reset_library(self):
+        # Clear any private preview synchronously before switching sides or hiding a hand.
+        self.stop_animation()
+        self.cancel_gesture()
+        self.selected = self.next_card = self.origin = self.preview = self.preview_pose = self.preview_photo = None
+        self.returning = False
+        self.preview_fraction = 0
+        self.canvas.delete('preview')
+        pool = self.deck.library()
+        self.rails = pool[::2], pool[1::2]
+        self.offsets = [0, 0]
+        self.paint_fans()
+        self.query.set('')
+
     def show(self):
         self.canvas.grid(row=1, column=0, sticky="nsew")
         self.entry.focus_set()
@@ -138,6 +179,7 @@ class TacticsScreen:
     def layout(self, event):
         if (event.width, event.height) == (self.width, self.height):
             return
+        first = self.width == 1
         self.cancel_gesture()
         self.width, self.height = event.width, event.height
         card_height = min(260, max(70, round(self.height * .27)))
@@ -161,7 +203,11 @@ class TacticsScreen:
         self.hud_expanded = title_y, font_size, search_y, search_width, 20
         self.hud_compact = compact_title_y, compact_font, compact_search_y, max(300, round(search_width * .82)), 18
         self.preview_top = compact_search_y + 72
-        self.paint_hud()
+        if self.deck:
+            self.preview_top = 98
+            self.deck.layout(self.width, self.height)
+        else:
+            self.paint_hud()
         self.paint_fans()
         if self.selected is not None:
             self.stop_animation()
@@ -177,6 +223,11 @@ class TacticsScreen:
             self.preview_pose = (*self.preview_center, self.preview.size, 0)
             self.draw_preview(self.preview, *self.preview_center)
         self.update_message()
+        if first and self.deck and self.deck.eligible and not self.query.get():
+            from .decks import FACTIONS, REQUIREMENTS
+            pool = self.deck.library()
+            signature = (n for n in pool if REQUIREMENTS[n] and REQUIREMENTS[n] not in FACTIONS)
+            self.set_selected(next(signature, pool[0]))
 
     def paint_hud(self):
         title_y, font_size, search_y, search_width, search_font = (
@@ -198,6 +249,8 @@ class TacticsScreen:
         self.canvas.itemconfigure(self.message, width=search_width)
 
     def set_hud_compact(self, compact):
+        if self.deck:
+            return
         target = int(compact)
         if self.hud_target != target:
             self.stop_hud_animation()
@@ -450,6 +503,8 @@ class TacticsScreen:
         partial = []
         exact = []
         for number, card in self.cards.items():
+            if self.deck and self.deck.only.get() and number not in self.deck.eligible:
+                continue
             name, code = search_key(card.name), search_key(number)
             if query == code:
                 self.set_selected(number)
@@ -475,6 +530,8 @@ class TacticsScreen:
             self.result_buttons.append(button)
         if self.matches:
             self.canvas.itemconfigure(self.result_window, state="normal")
+        if self.deck:
+            self.set_selected(None)
         self.update_message()
 
     def focus_results(self, _event):
@@ -510,11 +567,16 @@ class TacticsScreen:
         self.entry.focus_set()
 
     def escape(self):
+        if self.deck and self.deck.reveal:
+            self.deck.toggle_hand()
+            return "break"
         if self.query.get() or self.selected:
             self.clear()
             return "break"
 
     def set_selected(self, number):
+        if self.deck:
+            self.deck.refresh(number or "")
         self.next_card = number if number != self.selected else None
         if number is None:
             self.set_hud_compact(False)
@@ -603,7 +665,10 @@ class TacticsScreen:
         if self.selected is None or self.height < 100:
             return
         height = max(1, self.height - self.preview_top - 20)
-        self.preview = tactics_preview_card(self.cards[self.selected].image, (round(self.width * .63), height))
+        width = self.deck.preview_width - 46 if self.deck else round(self.width * .63)
+        if self.deck:
+            height = max(1, height-12)
+        self.preview = tactics_preview_card(self.cards[self.selected].image, (max(1,width), height))
         self.preview_center = (self.width / 2, self.preview_top + height / 2)
 
     def draw_preview(self, art, x, y):

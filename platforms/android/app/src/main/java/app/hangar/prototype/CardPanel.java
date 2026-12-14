@@ -30,6 +30,20 @@ final class CardPanel {
         return new InsetDrawable(d, dp(c, side), dp(c, top), dp(c, side), dp(c, bottom));
     }
 
+    static void eligibilityBezel(android.widget.ImageView photo) {
+        Context c = photo.getContext();
+        GradientDrawable seat = new GradientDrawable();
+        seat.setColor(WELL);
+        seat.setCornerRadius(dp(c, 5));
+        photo.setBackground(seat);
+        photo.setClipToOutline(true);
+        GradientDrawable rim = new GradientDrawable();
+        rim.setCornerRadius(dp(c, 5));
+        rim.setStroke(2, 0xff918474);
+        photo.setForeground(rim);
+        photo.setPadding(3, 3, 3, 3);
+    }
+
     private static LayerDrawable stack(Drawable... layers) {
         LayerDrawable stack = new LayerDrawable(layers);
         stack.setPaddingMode(LayerDrawable.PADDING_MODE_STACK);

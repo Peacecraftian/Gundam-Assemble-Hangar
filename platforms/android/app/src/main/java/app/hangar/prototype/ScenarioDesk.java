@@ -1,8 +1,8 @@
 package app.hangar.prototype;
 
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.*;
@@ -17,7 +17,6 @@ final class ScenarioDesk extends LinearLayout {
     private final TabletActivity host;
     private final Runnable exit;
     private final WebView board;
-    private final Button choose, edit, export, cancel, delete, save;
     private String identifier="";
     private int revision;
     private boolean editing,ready;
@@ -27,37 +26,35 @@ final class ScenarioDesk extends LinearLayout {
         super(host);
         this.host=host; this.exit=exit;
         setOrientation(VERTICAL);
-        LinearLayout bar=new LinearLayout(host);
-        addView(bar);
-        choose=button(bar,"Scenarios",() -> discardThen(this::chooseScenario));
-        choose.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-        choose.setMaxLines(1); choose.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        edit=button(bar,"Edit",this::toggleEdit);
-
-
         board=new WebView(host);
         board.setBackgroundColor(0xff151a1c);
         board.getSettings().setBlockNetworkLoads(true);
         board.getSettings().setAllowContentAccess(false);
         board.getSettings().setJavaScriptEnabled(true);
         board.setWebViewClient(new WebViewClient(){
+            // Only the bundled page can request these fixed native actions. No JS bridge
+            // or arbitrary navigation is needed for the file picker and save dialogs.
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest request) {
+                if (ready && request.isForMainFrame() && "file:///android_asset/battlefield.html".equals(v.getUrl())) {
+                    switch(request.getUrl().toString()){
+                        case "hangar:choose": discardThen(ScenarioDesk.this::chooseScenario); break;
+                        case "hangar:import": importFile(); break;
+                        case "hangar:export": if(!editing && payload.has("scenario"))export(); break;
+                        case "hangar:edit": if(!editing && payload.has("scenario"))toggleEdit(); break;
+                        case "hangar:save": if(editing)toggleEdit(); break;
+                        case "hangar:cancel": if(editing)cancelEdits(); break;
+                        case "hangar:delete": deleteCustom(); break;
+                    }
+                }
+                return true;
+            }
             @Override public void onPageFinished(WebView v,String url) {
                 if (url.equals("file:///android_asset/battlefield.html")) { ready=true; render(); }
             }
         });
         addView(board,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout footer=new LinearLayout(host);ConsoleSkin.panel(footer,ConsoleSkin.PANEL);addView(footer);
-        button(footer,"Import JSON",this::importFile);
-        export=button(footer,"Export JSON",this::export);
-        footer.addView(new android.view.View(host),new LinearLayout.LayoutParams(0,1,1));
-        delete=button(footer,"Delete custom scenario",this::deleteCustom);
-        cancel=button(footer,"Cancel editing",this::cancelEdits);
-        save=button(footer,"Save",this::toggleEdit);ConsoleSkin.primary(save);
         load(null,false);
         board.loadUrl("file:///android_asset/battlefield.html");
-    }
-    private Button button(LinearLayout row,String text,Runnable action) {
-        Button b=ConsoleSkin.button(host); b.setText(text); b.setOnClickListener(v->action.run()); row.addView(b); return b;
     }
     private void load(String id,boolean editMode) {
         try {
@@ -67,17 +64,10 @@ final class ScenarioDesk extends LinearLayout {
             identifier=scenario==null ? "" : scenario.optString("id",id==null ? "" : id);
             revision=payload.optInt("revision");
             editing=editMode;
-            choose.setText(scenario==null ? "Choose scenario" : scenario.optString("name","").isEmpty() ? "New Scenario" : scenario.getString("name"));
             render();
         } catch (JSONException e) {throw new IllegalStateException(e);}
     }
     private void render() {
-        edit.setVisibility(editing?GONE:VISIBLE);
-        save.setVisibility(editing?VISIBLE:GONE);
-        cancel.setVisibility(editing?VISIBLE:GONE);
-        delete.setVisibility(editing && revision>0?VISIBLE:GONE);
-        export.setEnabled(!editing && payload.has("scenario"));
-        edit.setEnabled(ready && payload.has("scenario"));
         if (ready) board.evaluateJavascript("loadMap("+JSONObject.quote(payload.toString())+","+editing+")",null);
     }
     private void chooseScenario() {

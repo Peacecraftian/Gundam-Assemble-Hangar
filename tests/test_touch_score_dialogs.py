@@ -43,6 +43,60 @@ class TouchScoreTests(unittest.TestCase):
     def open(self, reason):
         return TouchScoreDialog(self.app, 0, reason=reason)
 
+    def test_inspection_does_not_change_rescuer_and_reward_is_optional(self):
+        m = Match.new(['Blue','Red'], '', 2, [['EX01-U02','ST01-U01'],['ST01-U04']], load_catalog())
+        for u in m.units:
+            m.deploy_unit(u.id)
+        self.app.match = m
+        m.toggle_activation(1)
+        for reason in (GARRISON_DEFEAT, GARRISON_RESCUE):
+            d = self.open(reason)
+            self.assertEqual(d.targets.current(), 0)
+            self.assertEqual(bool(d.reward_button.winfo_manager()), reason == GARRISON_RESCUE)
+            d.cancel()
+        d = self.open(GARRISON_RESCUE)
+        d.reward_button.invoke()
+        self.assertEqual(self.app.match.unit(1).shield_active, 1)
+        self.assertEqual(self.app.match.total(0), 2)
+        self.assertEqual(len(self.actions), 1)
+
+    def test_ball_move_reminder_only_on_its_own_tracked_rescue(self):
+        for tracked, reason in ((True, GARRISON_DEFEAT), (False, GARRISON_RESCUE), (True, GARRISON_RESCUE)):
+            m = Match.new(['Blue','Red'], '', 2, [['DX01-U05'], ['ST01-U04']], load_catalog())
+            m.deploy_unit(1)
+            m.deploy_unit(2)
+            if tracked:
+                m.toggle_activation(1)
+            self.app.match = m
+            self.app.selected_id = 1
+            self.open(reason).record()
+            self.assertEqual("Ball may Move 2" in self.app.announce.call_args.args[0],
+                             tracked and reason == GARRISON_RESCUE)
+            self.assertEqual(self.app.match.total(0), 2)
+            self.assertEqual(self.app.match.rescue_count(0), int(reason == GARRISON_RESCUE))
+
+    def test_maneuver_toggle_follows_actor_and_resets_on_switch(self):
+        m = Match.new(['Blue','Red'], '', 2, [['EX01-U02','ST01-U01'],['ST01-U04']], load_catalog())
+        for u in m.units:
+            m.deploy_unit(u.id)
+        m.unit(1).energy = 1
+        self.app.match = m
+        m.toggle_activation(1)
+        d = self.open(GARRISON_RESCUE)
+        d.maneuver_button.invoke()
+        self.assertIn("TL 0", d.summary.cget("text"))
+        d.targets.current(1)
+        d.set_target_points()
+        self.assertFalse(d.maneuver.get())
+        self.assertFalse(d.maneuver_button.winfo_manager())
+        d.targets.current(0)
+        d.set_target_points()
+        d.maneuver_button.invoke()
+        d.reward_button.invoke()
+        self.assertEqual(self.app.match.unit(1).round, m.unit(1).round)
+        self.assertEqual(self.app.match.unit(1).shield_active, 1)
+        self.assertEqual(self.app.match.unit(1).energy, 0)
+
     def test_adjustment_and_cancel_do_not_modify_until_record(self):
         d = self.open(TouchScoreDialog.ADJUST_VP)
         d.adjust_points(-5)
@@ -56,6 +110,28 @@ class TouchScoreTests(unittest.TestCase):
         d.record()
         self.assertEqual(self.app.match.total(0), -5)
         self.assertEqual(len(self.actions), 1)
+
+    def test_preview_tracks_signed_changes_and_player_without_saving(self):
+        dialog = self.open(TouchScoreDialog.SCENARIO_GOAL)
+        self.assertEqual(dialog.header.player, (0, 'Blue'))
+        dialog.phase.set('2')
+        dialog.adjust_points(-5)
+        self.assertIn('Phase 2', dialog.summary.cget('text'))
+        self.assertIn('-5 VP', dialog.summary.cget('text'))
+        dialog.points.set('-')
+        self.assertIn('—', dialog.delta.cget('text'))
+        dialog.header.close.invoke()
+        self.assertFalse(self.actions)
+        self.assertEqual(self.app.match.total(0), 0)
+
+    def test_enemy_portrait_keeps_scoring_player_on_header(self):
+        dialog = self.open(UNIT_DEFEAT)
+        dialog.targets.buttons[0].invoke()
+        self.assertEqual(dialog.header.player, (0, 'Blue'))
+        self.assertTrue(dialog.targets.buttons[0].instate(['selected']))
+        self.assertEqual(dialog.selected_target()[0].player, 1)
+        self.assertFalse(dialog.amount.winfo_manager())
+        self.assertFalse(self.actions)
 
     def test_goal_phase_note_and_animation(self):
         d = self.open(TouchScoreDialog.SCENARIO_GOAL)

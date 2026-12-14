@@ -41,4 +41,6 @@ The renderer uses installed Google Chrome, or the executable specified by `CARD_
 
 Follow the [Battlefield palette rules](DESIGN.MD) when creating environments for new scenarios.
 
+Use the [scenario design reference](docs/SCENARIO_DESIGN.md) for terrain patterns, less-symmetric custom token layouts, resource-access checks and source provenance. Treat its numerical ranges as design starting points, not official rules or proof of balance. Current source PDFs take precedence over earlier transcriptions.
+
 Retain official source files, publication dates/revisions and printed identifiers. Introduce a separate scenario index when needed. Record corrections with source revisions and affected card IDs, distinguishing artwork-only updates from gameplay changes. Check saved-match compatibility before changing published stats or identifiers.

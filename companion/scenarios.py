@@ -4,6 +4,13 @@ from .catalog import ASSETS, unique_keys
 from .storage import LOCAL_SCENARIO_PREFIX
 
 
+def locator_entries(scenario):
+    """Also show special markers in the briefing when the editor assigns them VP."""
+    return objective_locations(scenario) + [
+        marker for marker in objective_locations(scenario, "special_objective") if marker[2] is not None
+    ]
+
+
 TERRAIN = {
     "ground": "Ground Level",
     "height1": "Height 1",
@@ -70,6 +77,58 @@ NEW_SCENARIO = "New Scenario"
 NO_SCENARIO = "No scenario"
 MAX_OBJECTIVES = 4
 
+# Briefing references only. Scenario victory conditions still determine who scores.
+# Key by scenario ID, never by list position or a locally editable mission name.
+OBJECTIVE_VP = {
+    "concept-sleeping-leviathan": (5, 5, 8, 8),
+    "official-azure-fang": (5, 5, 5, 5),
+    "official-lockdown": (8, 5, 5, 5),
+    "official-gravedigger": (5, 8, 8),
+}
+
+
+def hex_label(key):
+    """Display the column first, retaining row-column keys in scenario files."""
+    row, column = key.split("-")
+    return chr(64 + int(column)) + row
+
+
+def objective_locations(scenario, token="objective"):
+    """Return numbered objectives in order, including unscored custom markers."""
+    points = OBJECTIVE_VP.get(scenario.get("id"), ()) if token == "objective" else ()
+    locations = []
+    for key, cell in scenario["cells"].items():
+        if cell.get("token") != token:
+            continue
+        number = cell["objective_number"]
+        value = cell.get("objective_vp", points[number - 1] if number <= len(points) else None)
+        locations.append((number, key, value))
+    return sorted(locations)
+
+
+def with_objective_scores(scenario):
+    """Carry published VP into a draft or export before it loses the bundled ID."""
+    cells = scenario["cells"].copy()
+    for _, key, vp in objective_locations(scenario):
+        if vp is not None:
+            cells[key] = dict(cells[key], objective_vp=vp)
+    return dict(scenario, cells=cells)
+
+
+def move_objective(cells, source, destination):
+    """Move only the marker, preserving its number, score and both terrain layers."""
+    origin, target = cells[source], cells[destination]
+    if origin.get("token") not in NUMBERED_TOKENS:
+        raise ValueError("Choose an objective marker.")
+    if source == destination:
+        return False
+    if target.get("token"):
+        raise ValueError(f"{hex_label(destination)} is occupied. Choose an empty hex.")
+    for field in ("token", "objective_number", "objective_vp"):
+        if field in origin:
+            target[field] = origin.pop(field)
+    return True
+
 
 def validate_scenario(scenario):
     if not isinstance(scenario, dict):
@@ -96,6 +155,10 @@ def validate_scenario(scenario):
             raise ValueError(f"Unknown Special Terrain at hex {key}.")
         if token is not None and (not isinstance(token, str) or token not in TOKENS):
             raise ValueError(f"Unknown token at hex {key}.")
+        if "objective_vp" in cell:
+            vp = cell["objective_vp"]
+            if token not in NUMBERED_TOKENS or type(vp) is not int or vp < 0:
+                raise ValueError(f"Invalid objective VP at {hex_label(key)}. Use a non-negative whole number.")
         if "objective_number" in cell:
             number = cell["objective_number"]
             if token not in NUMBERED_TOKENS or type(number) is not int or number < 1:
@@ -118,6 +181,7 @@ def set_scenario_token(cells, key, token):
         if token == "objective" and count >= MAX_OBJECTIVES:
             raise ValueError(f"Up to {MAX_OBJECTIVES} objectives fit on a map. Remove one to place another.")
     if previous in NUMBERED_TOKENS:
+        cell.pop("objective_vp", None)
         removed = cell.pop("objective_number")
         for other in cells.values():
             if other.get("token") == previous and other.get("objective_number", 0) > removed:
@@ -139,7 +203,7 @@ def parse_scenario_export(contents):
     scenario = json.loads(contents.decode("utf-8-sig"), object_pairs_hook=unique_keys)
     scenario = normalize_scenario(scenario)
     validate_scenario(scenario)
-    cells = {key: {field: cell[field] for field in ("terrain", "special_terrain", "token", "objective_number")
+    cells = {key: {field: cell[field] for field in ("terrain", "special_terrain", "token", "objective_number", "objective_vp")
                    if field in cell}
              for key, cell in scenario["cells"].items()}
     return {field: scenario[field] for _, field in MISSION_FIELDS} | {
