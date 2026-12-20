@@ -21,6 +21,7 @@ from .touch_service import TouchUnitDialog as UnitDialog
 from .touch_scores import TouchScoreDialog as ScoreDialog
 from .touch_scores_panel import PlayerScorePanel
 from .match import GARRISON_DEFEAT, GARRISON_RESCUE, UNIT_DEFEAT
+from .scenarios import load_scenarios
 from .storage import SaveConflict
 from .tactics import TacticsScreen
 from .theme import (
@@ -53,6 +54,7 @@ class Companion:
         self.remote_weapons = load_remote_weapons(catalog)
         self.unit_forms = load_unit_forms(catalog)
         self.tactics = load_tactics()
+        self.official_titles = {s["id"]: s["name"] for s in load_scenarios()}
         self.store = store
         self.match, self.revision = store.load()
         self.battlefield_scenario = self.match.scenario_id if self.match is not None else None
@@ -229,7 +231,9 @@ class Companion:
         live.grid(row=0, column=0, sticky="w", padx=(0, 4))
         header.columnconfigure(1, weight=1)
         header.columnconfigure(2, minsize=live.winfo_reqwidth() + 4)
-        name = (self.match.scenario or "").strip() or "Game Controls"
+        # Use the current official title without rewriting saved matches or undo history.
+        title_text = self.official_titles.get(self.match.scenario_id, self.match.scenario)
+        name = (title_text or "").strip() or "Game Controls"
         title = ttk.Label(header, text=name, style="Rail.TLabel", anchor="center", width=1)
         title.grid(row=0, column=1, sticky="ew")
 

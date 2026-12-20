@@ -193,7 +193,7 @@ public final class TabletActivity extends Activity {
         page.addView(scores, spaced(-1,-2));
         playerPanel(scores,0);
         LinearLayout clock = column(scores,.70f,ConsoleSkin.PANEL);
-        String mission=match.get("scenario").toString();
+        String mission=read("mission_title").toString();
         clock.addView(ConsoleSkin.title(this,mission.isEmpty()?"Game Controls":mission,15));
         phaseLights=ConsoleSkin.title(this,"",12);clock.addView(phaseLights);
         LinearLayout stepper=actionRow(clock);
@@ -614,6 +614,7 @@ public final class TabletActivity extends Activity {
         if(last<phases)leds.append("…");
         phaseLights.setText(leds);phaseLights.setContentDescription("Phase "+phase+" of "+phases);
         timeline.showUnits(match.get("timeline_units").asList(),phase,match.get("round").toInt());
+        timeline.showPulses(read("timeline_pulses").asList());
     }
 
     int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }

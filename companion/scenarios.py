@@ -75,7 +75,37 @@ LEGACY_HEX_KEYS = PORTRAIT_HEX_KEYS | {
 }
 NEW_SCENARIO = "New Scenario"
 NO_SCENARIO = "No scenario"
-MAX_OBJECTIVES = 4
+MAX_OBJECTIVES = 5
+
+SHATTERED_VORTEX = "official-shattered-vortex"
+# These are reminders on the shared ruler, never participants in a unit stack.
+_VORTEX_PULSES = (
+    ("Spatial Disruption", "All units gain 1 Speed or all units lose 1 Speed."),
+    ("Perception Breakdown", "At the end of each unit’s activation, if it is on or adjacent to an Objective, "
+     "deal 2 damage to it or give it Disarm. Choose the effect once for the pulse."),
+    ("System Collapse", "Each player destroys one Upgrade on each enemy unit, or remove 1 Energy from every unit."),
+    ("Catastrophic Release", "Deal 6 damage to all units within Range 2 of the Singularity or to all units "
+     "at Range 3 or farther. Resolve this pulse before determining the winner."),
+)
+
+
+def timeline_pulses(scenario_id, phase):
+    if scenario_id != SHATTERED_VORTEX or phase not in (1, 2):
+        return []
+    markers = []
+    for index, (turn, color) in enumerate(((5, "red"), (10, "blue"))):
+        number = 2 * (phase - 1) + index + 1
+        name, effect = _VORTEX_PULSES[number - 1]
+        markers.append(dict(
+            round=turn, number=number, art=f"{color}-singularity",
+            title=f"Pulse {number} · {name}", effect=effect,
+            message=f"Phase {phase} · End of Round {turn}\n\n{effect}\n\n"
+                    "Objective 1’s controller chooses the effect and takes 1 Data Core, even if immune. "
+                    "If neutral, randomize the effect. Apply any earned immunity.\n\n"
+                    "Resolve at the table. Effects last until the next pulse. Record any defeats separately.",
+        ))
+    return markers
+
 
 # Briefing references only. Scenario victory conditions still determine who scores.
 # Key by scenario ID, never by list position or a locally editable mission name.
@@ -84,6 +114,7 @@ OBJECTIVE_VP = {
     "official-azure-fang": (5, 5, 5, 5),
     "official-lockdown": (8, 5, 5, 5),
     "official-gravedigger": (5, 8, 8),
+    SHATTERED_VORTEX: (5,) * 5,
 }
 
 

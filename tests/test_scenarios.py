@@ -66,14 +66,16 @@ class ScenarioFileTests(unittest.TestCase):
     def test_objective_order_closes_gaps_when_tokens_are_removed_or_replaced(self):
         keys = ("03-09", "01-01", "06-04", "04-07", "08-03")
         cells = {key: {"terrain": "height1"} for key in keys}
-        for key in keys[:4]:
+        cells["01-02"] = {"terrain": "ground"}
+        for key in keys:
             self.assertTrue(set_scenario_token(cells, key, "objective"))
-        self.assertEqual([cells[key]["objective_number"] for key in keys[:4]], [1, 2, 3, 4])
+        self.assertEqual([cells[key]["objective_number"] for key in keys], [1, 2, 3, 4, 5])
         self.assertFalse(set_scenario_token(cells, keys[0], "objective"))
         before = deepcopy(cells)
-        with self.assertRaisesRegex(ValueError, "Up to 4 objectives"):
-            set_scenario_token(cells, keys[4], "objective")
+        with self.assertRaisesRegex(ValueError, "Up to 5 objectives"):
+            set_scenario_token(cells, "01-02", "objective")
         self.assertEqual(cells, before)
+        set_scenario_token(cells, keys[4], None)
         set_scenario_token(cells, keys[1], None)
         set_scenario_token(cells, keys[2], "energy")
         set_scenario_token(cells, keys[4], "objective")
@@ -118,10 +120,12 @@ class ScenarioFileTests(unittest.TestCase):
         cells = self.scenario["cells"]
         set_scenario_token(cells, "01-01", "special_objective")
         set_scenario_token(cells, "01-02", "special_objective")
+        set_scenario_token(cells, "01-03", "objective")
         before = deepcopy(cells)
-        with self.assertRaisesRegex(ValueError, "Up to 4 objectives"):
+        with self.assertRaisesRegex(ValueError, "Up to 5 objectives"):
             set_scenario_token(cells, "01-01", "objective")
         self.assertEqual(cells, before)
+        set_scenario_token(cells, "01-03", None)
         set_scenario_token(cells, "02-04", "special_objective")
         self.assertEqual(cells["02-04"]["objective_number"], 3)
         self.assertEqual([cells[key]["objective_number"] for key in ("02-07", "02-06", "02-05")], [1, 2, 3])

@@ -1,6 +1,6 @@
 # DX01 Unit Cards and the December rules update
 
-Reviewed against the [Official Core Rulebook v1.3, December 11, 2026](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf) and the [English DX01 Unit Cards](../authoring/cards/Unit%20Cards/). The [change log, pp. 58–59](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=58) identifies revisions since the November edition. The controls below are available in [Hangar v1.4.1](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.1) on Windows and Android.
+Reviewed against the [Official Core Rulebook v1.3, December 11, 2026](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf) and the [English DX01 Unit Cards](../authoring/cards/Unit%20Cards/). The [change log, pp. 58–59](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf#page=58) identifies revisions since the November edition. The controls below are available in [Hangar v1.4.2](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.2) on Windows and Android.
 
 **Table guidance.** Use Mission Sortie to choose from the twelve starting cards. The Match Console shows printed rules and provides twenty base attacks. Open Zeong in View Card and choose **Zeong Head** to read its alternate form. Zeong can now transform during play. The attack prompt handles the conditional modifiers below. Players still check tabletop positioning and resolve other responses.
 

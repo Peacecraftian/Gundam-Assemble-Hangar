@@ -1,11 +1,12 @@
 import json
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 from companion.abilities import DirectDamage, RepairPlan, ability_options, ability_plan
 from companion.battlefield_stars import SPACE_STARS
-from companion.scenarios import (HEX_COLUMN_LENGTHS, HEX_KEYS, MISSION_FIELDS, PALETTES, SPECIAL_TERRAIN,
+from companion.scenarios import (MAX_OBJECTIVES, timeline_pulses, HEX_COLUMN_LENGTHS, HEX_KEYS, MISSION_FIELDS, PALETTES, SPECIAL_TERRAIN,
                                  TERRAIN, TOKENS, SPECIAL_TERRAIN_RULES, locator_entries, parse_scenario_export, with_objective_scores)
 from companion.attacks import critical_threshold, die_result, load_attacks, critical_bonus
 from companion.catalog import Card, RemoteWeapon, load_unit_forms
@@ -44,6 +45,18 @@ class Session:
             self.scenarios[key] = label
             used.add(label)
 
+    def mission_title(self):
+        if not self.match:
+            return ""
+        board = self.official.get(self.match.scenario_id)
+        return board["name"] if board else self.match.scenario
+
+    def timeline_pulses(self):
+        if not self.match:
+            return []
+        # The native Timeline reads Python attributes via PyObject.get.
+        return [SimpleNamespace(**marker) for marker in timeline_pulses(self.match.scenario_id, self.match.phase)]
+
     def battlefield(self, identifier=None):
         if identifier is None:
             identifier = self.match.scenario_id if self.match else next(iter(self.official), None)
@@ -59,7 +72,7 @@ class Session:
                                fields=MISSION_FIELDS, columns=HEX_COLUMN_LENGTHS,
                                colors=PALETTES[scenario["palette"]], palettes=PALETTES, terrain=TERRAIN,
                                special=SPECIAL_TERRAIN, tokens=TOKENS, stars=dict(SPACE_STARS),
-                               objectives=locator_entries(scenario), rules=SPECIAL_TERRAIN_RULES,
+                               objectives=locator_entries(scenario), maxObjectives=MAX_OBJECTIVES, rules=SPECIAL_TERRAIN_RULES,
                                revision=self.board_revisions.get(identifier, 0)))
 
     def save_board(self, text, identifier="", revision=0):

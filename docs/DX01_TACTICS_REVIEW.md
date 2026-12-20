@@ -2,7 +2,7 @@
 
 This review covers [DX01-T01 through DX01-T36](../authoring/cards/Tactics%20Cards/) against the [December 11 Core Rulebook v1.3](../Rules/GA_Official%20Core%20Rulebook_en_1211.pdf). See the [companion Unit Card review](DX01_RULES_REVIEW.md) for Carriers, transformation, persistent components and area attacks.
 
-[Hangar v1.4.1](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.1) lets you search all 36 DX01 cards, check squad eligibility and [manage each player’s deck and hand](#deck-and-activation-tracking). Looking up a card never spends it. The Match Console can [track activations](ORIGINAL_UNIT_RULES_REVIEW.md#assisted-activation-tracking) independently. Players still resolve Tactics effects, costs, targets and reinforcements at the table.
+[Hangar v1.4.2](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.2) lets you search all 36 DX01 cards, check squad eligibility and [manage each player’s deck and hand](#deck-and-activation-tracking). Looking up a card never spends it. The Match Console can [track activations](ORIGINAL_UNIT_RULES_REVIEW.md#assisted-activation-tracking) independently. Players still resolve Tactics effects, costs, targets and reinforcements at the table.
 
 ## Three things to watch during a match
 

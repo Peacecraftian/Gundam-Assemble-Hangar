@@ -6,7 +6,9 @@
     <AssemblyName>Hangar.Launcher</AssemblyName>
     <ApplicationIcon>..\Images\gundam-assemble-hangar.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.1.0</Version>
+    <Version>1.4.2</Version>
+    <!-- Keep local debugger paths out of the portable launcher. -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="tests\**\*.cs" />

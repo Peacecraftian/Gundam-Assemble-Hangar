@@ -165,6 +165,8 @@ class BattlefieldScreen:
             btn.pack(side="left", fill="both", expand=True, padx=1)
         self.locator = ttk.Frame(self.briefing_frame, style="CardFill.TFrame")
         self.locator.pack(side="bottom", fill="x")
+        self.locator_area = None
+        self.briefing_frame.bind("<Configure>", self.resize_locator, add="+")
         body = ttk.Frame(self.briefing_frame, style="CardWell.TFrame", padding=4)
         body.pack(fill="both", expand=True, pady=(2, 0))
         self.briefing = tk.Text(body, width=8, height=1, wrap="word", background="#201F1D", foreground=INK,
@@ -196,7 +198,14 @@ class BattlefieldScreen:
         self.briefing.configure(state="disabled")
         self.briefing.yview_moveto(0)
 
+    def resize_locator(self, _event=None):
+        if self.locator_area is not None:
+            # Show five touch rows when possible, leaving room for the briefing.
+            available = self.briefing_frame.winfo_height() - 220
+            self.locator_area.configure(height=min(226, max(100, available)))
+
     def build_locator(self):
+        self.locator_area = None
         for child in self.locator.winfo_children():
             child.destroy()
         self.locators.clear()
@@ -204,7 +213,13 @@ class BattlefieldScreen:
         if not targets:
             return
         ttk.Label(self.locator, text="OBJECTIVE LOCATOR", style="MapMeta.TLabel").pack(anchor="w", pady=(9, 3))
-        parent = panel.scroll_list(self.locator, height=176) if len(targets) > 4 else self.locator
+        parent = self.locator
+        if len(targets) > 4:
+            self.locator_area = ttk.Frame(self.locator, style="CardFill.TFrame")
+            self.locator_area.pack(fill="x")
+            self.locator_area.pack_propagate(False)
+            self.resize_locator()
+            parent = panel.scroll_list(self.locator_area)
         for number, key, vp in targets:
             token = self.scenario["cells"][key]["token"]
             label = "Objective" if token == "objective" else "Special"

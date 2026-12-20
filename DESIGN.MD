@@ -1,6 +1,6 @@
 # Gundam Assemble Hangar · Graphite Bridge
 
-**Production UI reference for Windows and Android · [Hangar v1.4.1](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.1)**
+**Production UI reference for Windows and Android · [Hangar v1.4.2](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.2)**
 
 Graphite Bridge treats the shared screen as a mobile suit maintenance console. Players should be able to find the score, the current round and the selected unit from across the table. Give each a different visual cue. The score glows behind glass, the round has a frame, and the card sits in a dark recess. Keep the surrounding hardware quiet enough for all three to stand out.
 

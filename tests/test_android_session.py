@@ -596,6 +596,44 @@ class TabletSessionTests(unittest.TestCase):
         s.garrison_defeat(1, 3)
         self.assertEqual((s.unit(1).round,s.match.total(0)),(5+w.timeline,4))
 
+    def test_renamed_official_title_on_resume_preserves_snapshot(self):
+        from companion.scenarios import SHATTERED_VORTEX
+        self.start(SHATTERED_VORTEX)
+        self.assertEqual(self.s.match.scenario, "Operation Shattered Vortex")
+        self.s.match.scenario = "Shattered Vortex"
+        self.s.store.save(self.s.match, self.s.revision)
+        self.reopen()
+        self.assertEqual(self.s.mission_title(), "Operation Shattered Vortex")
+        self.assertEqual(self.s.match.scenario, "Shattered Vortex")
+        self.assertEqual([p.round for p in self.s.timeline_pulses()], [5, 10])
+
+    def test_vortex_markers_follow_saved_phase_and_official_id(self):
+        from companion.scenarios import SHATTERED_VORTEX
+        self.start(SHATTERED_VORTEX)
+        s = self.s
+        data = json.loads(s.battlefield())
+        self.assertEqual(len(data["objectives"]), 5)
+        self.assertEqual(data["maxObjectives"], 5)
+        for marker in s.timeline_pulses():
+            self.assertIn(marker.round, (5, 10))
+            self.assertTrue(marker.title and marker.message and marker.art)
+        self.assertEqual([p.number for p in s.timeline_pulses()], [1, 2])
+        s.schedule(1, 2, 5, 1)
+        s.schedule(2, 2, 10, 1)
+        s.cursor(2, 5)
+        before = s.match.to_json()
+        self.reopen()
+        s = self.s
+        self.assertEqual([p.number for p in s.timeline_pulses()], [3, 4])
+        self.assertEqual(len(s.match.timeline_units), 2)
+        self.assertEqual(s.match.to_json(), before)
+        s.undo()
+        self.assertEqual([p.number for p in s.timeline_pulses()], [1, 2])
+        copy_id = s.save_board(json.dumps(data["scenario"]))
+        self.start(copy_id)
+        self.assertEqual(json.loads(s.battlefield())["scenario"]["cells"], data["scenario"]["cells"])
+        self.assertFalse(s.timeline_pulses())
+
     def test_official_copy_and_import_get_distinct_ids_and_resume_the_selected_map(self):
         s = self.s
         official = next(iter(s.official))

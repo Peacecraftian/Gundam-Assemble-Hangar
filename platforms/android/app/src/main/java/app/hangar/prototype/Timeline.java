@@ -255,6 +255,39 @@ final class Timeline extends LinearLayout {
         }
     }
 
+    // Scenario reminders belong to the ruler and never participate in stack ordering.
+    void showPulses(List<PyObject> markers) {
+        for (int n=1; n<=ROUNDS; n++) {
+            TextView label=(TextView)ruler.getChildAt(n);
+            if (label.getTag()==null) continue;
+            label.setTag(null);
+            label.setOnClickListener(null);
+            label.setClickable(false);
+            label.setFocusable(false);
+            label.setContentDescription(null);
+            label.setCompoundDrawables(null,null,null,null);
+            label.setPadding(0,0,0,dp(7));
+            label.setBackgroundColor(0);
+            label.setTextColor(0xff241e17);
+        }
+        for (PyObject marker:markers) {
+            int turn=marker.get("round").toInt();
+            TextView label=(TextView)ruler.getChildAt(turn);
+            String title=marker.get("title").toString(), message=marker.get("message").toString();
+            Drawable icon=ConsoleSkin.art(getContext(),"unit-tokens/"+marker.get("art")+".png");
+            icon.setBounds(0,0,dp(20),dp(17));
+            label.setCompoundDrawables(icon,null,null,null);
+            label.setPadding(dp(4),0,dp(4),dp(4));
+            label.setBackgroundColor(turn==currentRound ? 0xff503519 : 0xff343439);
+            label.setTextColor(0xfff5e6cd);
+            label.setTag(title);
+            label.setContentDescription("Round "+turn+" · Singularity "+title);
+            label.setFocusable(true);
+            label.setOnClickListener(v -> ConsoleSkin.dialog(getContext()).setTitle(title)
+                    .setMessage(message).setPositiveButton("Close",null).show());
+        }
+    }
+
     void activationState(int id, int actor, String label, boolean enabled, int responses) {
         response.setVisibility(responses > 0 ? VISIBLE : GONE);
         response.setText("Respond (" + responses + ")");

@@ -39,7 +39,7 @@ STATIC_FILES = (
     'Images/Navigation/LICENSE-Feather.txt', 'Images/Navigation/LICENSE-Lucide.txt',
     *(f'Video/{name}' for name in ANIMATION_FILES),
     *(f'Tokens/rendered/{name}.png' for name in ('red-deployment-base', 'blue-deployment-base',
-      'red-garrison', 'blue-garrison', 'generic-upgrade')),
+      'red-garrison', 'blue-garrison', 'generic-upgrade', 'red-singularity', 'blue-singularity')),
     *(f'Tokens/rendered/{name}.png' for name in ('blue-objective', 'red-objective', 'disarmed-status',
       'fractured-status', 'slow-status', 'hp', 'energy', 'shields-upgrade', 'speed-upgrade', 'strength-upgrade')),
 )

@@ -393,7 +393,7 @@ function showBattlefield(data) {
         if (previous===value) {if(selected!==key)inspect(key);return;}
         if (layer==='token') {
             const count=Object.values(cells).filter(other=>other.token===value).length;
-            if (value==='objective' && count>=4) {notify('All four Objectives are placed.'); return;}
+            if (value==='objective' && count>=data.maxObjectives) {notify('All '+data.maxObjectives+' Objectives are placed.'); return;}
             if (numbered(previous)) for (const [k,other] of Object.entries(cells)) {
                 if(other.token===previous && other.objective_number>c.objective_number) {other.objective_number--; paintCell(k);}
             }

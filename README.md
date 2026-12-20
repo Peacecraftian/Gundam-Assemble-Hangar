@@ -2,17 +2,17 @@
 
 An unofficial, offline companion for **Gundam Assemble**. Share one Windows PC or Android tablet to build squads, track turns, roll attacks, and score Victory Points (VP). Use your miniatures and hex map for movement, range, and line of sight.
 
-**[Download the latest release](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/latest)** · [Play a match](#play-a-match) · [New in v1.4.1](#new-in-v141)
+**[Download the latest release](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/latest)** · [Play a match](#play-a-match) · [New in v1.4.2](#new-in-v142)
 
 ![Windows Match Console with Gundam active in round 4 and Blue leading 7–5.](docs/screenshots/match-console.webp)
 
-## Install v1.4.1
+## Install v1.4.2
 
 | Download | Get started |
 | --- | --- |
-| [Windows x64 standalone](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.1/Gundam-Assemble-Hangar-v1.4.1-Windows-x64-Standalone.zip) | Extract the ZIP, keep the folder together, and run `Gundam Assemble Hangar.exe`. |
-| [Windows x64 Full Station](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.1/Gundam-Assemble-Hangar-v1.4.1-Windows-x64.zip) | Includes the launcher, rulebook, play guide, and demo scenario. Extract the ZIP, run `Gundam-Station/Launcher/Hangar.Launcher.exe`, and choose **Enter Hangar**. |
-| [Android tablet](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.1/Gundam-Assemble-Hangar-v1.4.1-Android.apk) | Install the APK on Android 7.0 or later (ARM64 or x86-64). Play in landscape. |
+| [Windows x64 standalone](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.2/Gundam-Assemble-Hangar-v1.4.2-Windows-x64-Standalone.zip) | Extract the ZIP, keep the folder together, and run `Gundam Assemble Hangar.exe`. |
+| [Windows x64 Full Station](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.2/Gundam-Assemble-Hangar-v1.4.2-Windows-x64.zip) | Includes the launcher, rulebook, play guide, and demo scenario. Extract the ZIP, run `Gundam-Station/Launcher/Hangar.Launcher.exe`, and choose **Enter Hangar**. |
+| [Android tablet](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.2/Gundam-Assemble-Hangar-v1.4.2-Android.apk) | Install the APK on Android 7.0 or later (ARM64 or x86-64). Play in landscape. |
 
 **Updating?** Install the Android APK over the existing app to keep your save. For the full station, close Hangar and the launcher. Extract the new ZIP into a fresh folder, copy your old `Gundam-Station/Data` folder into the new `Gundam-Station` folder, and start the launcher there.
 
@@ -34,9 +34,15 @@ Hangar saves locally. **Undo** can reverse the last 20 edits, even after a resta
 | **Service Bay** | **Android Match Console** |
 | ![Gundam’s remaining HP, active Shield, and Timeline position.](docs/screenshots/service-bay.webp) | ![Both squads and the Timeline on an Android tablet.](docs/screenshots/android-match-console.webp) |
 
-## New in v1.4.1
+## New in v1.4.2
 
-Graphite Bridge now extends to Mission Sortie, Service Bay, Battlefield, Tactics, and pop-up menus on Windows and Android.
+**Operation Shattered Vortex** — Choose this scenario in Mission Sortie. Tap the red Round 5 or blue Round 10 marker on the Timeline to check the current phase’s pulse. Resolve effects, immunity and Data Cores at the table, then record points with **Scenario Goal**.
+
+**Custom objectives** — Open **Battlefield → Edit Mode** to place up to five numbered objectives and set their VP values.
+
+**Station maintenance** — If the launcher starts twice at sign-in, open `Setup\CleanStationStartup.cmd` in the extracted Full Station folder and review the matches. [See how to back up and clear duplicate startup entries](launcher/station/README.txt).
+
+## Optional play aids
 
 **Assisted activations are optional.** Tap **Activate** on a deployed unit to track once-per-activation abilities and see relevant reminders. Tap **Activate** on the next unit to switch, or **End activation** to resume manual play. See the [original](docs/ORIGINAL_UNIT_RULES_REVIEW.md) and [DX01](docs/DX01_RULES_REVIEW.md) Unit Card guides for supported abilities.
 
@@ -44,10 +50,8 @@ Graphite Bridge now extends to Mission Sortie, Service Bay, Battlefield, Tactics
 
 ![Zeong qualifies Red Squadron for Dominion of Zeong, with two deck slots still open.](docs/screenshots/tactics.webp)
 
-**Custom objectives** — Open **Battlefield → Edit Mode** to move objective markers and set their VP values.
-
 ---
 
-[Release notes](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.1) · [Checksums](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.1/SHA256SUMS.txt) · [Build from source](docs/DEVELOPMENT.md) · [Licenses and notices](NOTICE.md)
+[Release notes](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.2) · [Checksums](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/download/v1.4.2/SHA256SUMS.txt) · [Build from source](docs/DEVELOPMENT.md) · [Licenses and notices](NOTICE.md)
 
 Hangar is an independent fan project. The rights holders have no affiliation with Hangar and do not endorse it. The [MIT License](LICENSE) covers Hangar’s original code only. Game artwork, rules, names, and other third-party materials belong to their respective owners.

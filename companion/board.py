@@ -19,6 +19,7 @@ from .theme import (
     PANEL, SCORE_FAMILY, SERVICE_ORANGE, SIDE_EDGES, SIDES, app_cursor, drag_pose, draw_segments, draw_well,
     families,
 )
+from .scenarios import timeline_pulses
 from .timeline_panel import RULER_HEIGHT, RULER_INK, round_edge, timeline_surface
 
 
@@ -711,6 +712,9 @@ class Timeline(tk.Canvas):
         self.label_face = font.Font(root=self, family="Segoe UI", size=-12, weight="bold")
         self.player_face = font.Font(root=self, family="Segoe UI", size=-13, weight="bold")
         self.number_faces = {}
+        self.pulse_slots = {}
+        self.pulse_press = None
+        self.pulse_images = {}
         self.portraits = {}
         self.cell_decals = {}
         self.cells = {}
@@ -741,6 +745,8 @@ class Timeline(tk.Canvas):
         self.delete("all")
         self.portraits.clear()
         self.cell_decals.clear()
+        self.pulse_slots.clear()
+        self.pulse_images.clear()
         self.cells.clear()
         self.slots.clear()
         self.overflow.clear()
@@ -761,10 +767,14 @@ class Timeline(tk.Canvas):
             self.create_text(9, center - 8, text=f"PLAYER {side + 1}", fill=PLAYER_TAG, font=self.meta, anchor="w")
             name = fit_text(match.players[side], gutter - 16, self.player_face)
             self.create_text(8, center + 8, text=name, fill=PLAYER_INK[side], font=self.player_face, anchor="w")
+        pulses = {p["round"]: p for p in timeline_pulses(match.scenario_id, match.phase)}
         for round_number in range(1, ROUNDS + 1):
             x = round_edge(width, gutter, round_number - 1)
             right = round_edge(width, gutter, round_number) - 1
-            self.create_text((x + right) / 2, 10, text=f"{round_number:02d}", font=self.scale_face, fill=RULER_INK)
+            if round_number in pulses and right - x >= 50:
+                self.draw_pulse(x, right, pulses[round_number])
+            else:
+                self.create_text((x + right) / 2, 10, text=f"{round_number:02d}", font=self.scale_face, fill=RULER_INK)
             for side in range(2):
                 top = header + side * lane_height
                 bounds = (x, top, right, top + lane_height - 1)
@@ -776,6 +786,43 @@ class Timeline(tk.Canvas):
                 self.draw_stack(key, units)
         if self.dragging and self.drag_pointer is not None:
             self.draw_drop_guides(match.unit(self.press[0]), *self.drag_pointer)
+
+    def draw_pulse(self, x, right, marker):
+        turn = marker["round"]
+        self.pulse_slots[turn] = (x, 0, right, RULER_HEIGHT - 1)
+        photo = self.app.photos.get(token_art, marker["art"], 24)
+        self.pulse_images[turn] = photo
+        active = self.app.match.round == turn
+        mid = (x + right) / 2
+        caption = f"PULSE {marker['number']}"
+        face = self.label_face if right - x >= 118 else self.badge
+        extra = face.measure(caption) + 7
+        if right - x < 58 + extra:
+            extra = 0
+        left = mid - 24 - extra / 2
+        self.create_rectangle(x + 2, 1, right - 1, 22, fill="#503519" if active else "#343439",
+                              outline=AMBER if active else "#59534D", tags="pulse")
+        self.create_text(left + 10, 11, text=f"{turn:02d}", font=self.scale_face, fill=INK, tags="pulse")
+        self.create_image(left + 36, 12, image=photo, tags="pulse")
+        if extra:
+            self.create_text(left + 54, 11, text=caption, anchor="w", font=face,
+                             fill=AMBER if active else "#F5E6CD", tags="pulse")
+
+    def show_pulse(self, turn):
+        from .dialogs import Dialog
+        from .overlay import action
+        match = self.app.match
+        marker = next((p for p in timeline_pulses(match.scenario_id, match.phase) if p["round"] == turn), None)
+        if marker is None:
+            return
+        dialog = Dialog(self.app.root, marker["title"])
+        icon = self.app.photos.get(token_art, marker["art"], 64)
+        label = ttk.Label(dialog.body, image=icon, text=marker["message"], compound="top",
+                          justify="left", wraplength=470, padding=16, style="OverlayHeading.TLabel")
+        label.image = icon
+        label.pack(fill="both", expand=True)
+        action(dialog.footer, "Close", dialog.cancel, primary=True)
+        dialog.show((560, 320))
 
     def draw_cell_decal(self, side, bounds):
         left, top, right, bottom = bounds
@@ -894,6 +941,7 @@ class Timeline(tk.Canvas):
     def start(self, event):
         self.finish_settle()
         unit_id = hit(self.slots, event.x, event.y)
+        self.pulse_press = hit(self.pulse_slots, event.x, event.y)
         self.stack_press = hit(self.overflow, event.x, event.y)
         if unit_id is not None:
             self.press = (unit_id, event.x, event.y)
@@ -1082,7 +1130,11 @@ class Timeline(tk.Canvas):
         press, stack_press, dragging = self.press, self.stack_press, self.dragging
         self.last_tap = None
         self.clear_drag()
+        pulse, self.pulse_press = self.pulse_press, None
         if press is None:
+            if pulse is not None and pulse == hit(self.pulse_slots, event.x, event.y):
+                self.show_pulse(pulse)
+                return
             if stack_press is not None and hit(self.overflow, event.x, event.y) == stack_press:
                 self.app.show_stack(self.app.match.tokens(stack_press[0], self.app.match.phase, stack_press[1]))
             return

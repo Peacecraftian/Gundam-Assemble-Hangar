@@ -2719,5 +2719,671 @@
         "terrain": "ground"
       }
     }
+  },
+  {
+    "id": "official-shattered-vortex",
+    "source": "authoring/scenarios/export-official-shattered-vortex.json",
+    "revision": "OP01 · Event Scenario 01 · 2026-12-18 · Hangar briefing revision 2",
+    "name": "Operation Shattered Vortex",
+    "location": "Orbital Junction",
+    "overview": "Seize Control of the Extreme Battlefield!\n\nA Singularity has erupted at an orbital junction. Movement, communications and onboard systems shift with every pulse. Hold the central Singularity to choose how the battlefield changes, or secure all four Stabilization Nodes to shelter your squad.\n\nThe red and blue Singularity markers appear on the shared Timeline at rounds 5 and 10. Tap one to review its pulse. Track control, cores, immunity and pulse effects on the table.",
+    "objectives": "Objective 1 is the Singularity. Objectives 2–5 are Stabilization Nodes. Use normal contests, but a successful contest against the opponent takes control immediately. Score 5 VP per controlled Objective at each Phase end.\n\nOnce per player, holding all four Nodes at once immediately earns 8 VP and immunity to the next pulse. An immune player controlling the center still chooses the effect and takes a Data Core.\n\nDATA CORES\nAt each pulse the controller of Objective 1 takes one core and chooses one effect. If neutral, randomize the effect and award no core. Score the total for the cores collected, once.\n0–1 cores = 0 VP · 2 = 3 VP · 3 = 6 VP · 4 = 10 VP\n\nSINGULARITY PULSES\nResolve at the end of rounds 5 and 10 in each Phase. Effects last until the next pulse. If a pulse reduces a unit to 0 HP, record its defeat and award the opponent its VP.\n\nPhase 1 · Round 5 · Pulse 1 · Spatial Disruption\nAll units gain 1 Speed or all units lose 1 Speed.\n\nPhase 1 · Round 10 · Pulse 2 · Perception Breakdown\nAt the end of each unit’s activation, if it is on or adjacent to an Objective, deal 2 damage to it or give it Disarm. Choose the effect once for the pulse.\n\nPhase 2 · Round 5 · Pulse 3 · System Collapse\nEach player destroys one Upgrade on each enemy unit, or remove 1 Energy from every unit.\n\nPhase 2 · Round 10 · Pulse 4 · Catastrophic Release\nDeal 6 damage to all units within Range 2 of the Singularity or to all units at Range 3 or farther. Resolve this pulse before determining the winner.\n\nVICTORY\nRecord scenario points using Scenario Goal. After the fourth pulse and final scoring, highest VP wins. On a tie, the player who acted last wins.",
+    "palette": "space",
+    "cells": {
+      "01-01": {
+        "terrain": "ground",
+        "token": "red_base"
+      },
+      "01-02": {
+        "terrain": "ground"
+      },
+      "01-03": {
+        "terrain": "ground"
+      },
+      "01-04": {
+        "terrain": "ground"
+      },
+      "01-05": {
+        "terrain": "ground"
+      },
+      "01-06": {
+        "terrain": "ground"
+      },
+      "01-07": {
+        "terrain": "ground"
+      },
+      "01-08": {
+        "terrain": "height1"
+      },
+      "01-09": {
+        "terrain": "ground"
+      },
+      "01-10": {
+        "terrain": "ground"
+      },
+      "01-11": {
+        "terrain": "ground"
+      },
+      "01-12": {
+        "terrain": "ground"
+      },
+      "01-13": {
+        "terrain": "ground"
+      },
+      "01-14": {
+        "terrain": "ground"
+      },
+      "01-15": {
+        "terrain": "ground",
+        "token": "red_base"
+      },
+      "02-01": {
+        "terrain": "ground"
+      },
+      "02-02": {
+        "terrain": "ground"
+      },
+      "02-03": {
+        "terrain": "ground"
+      },
+      "02-04": {
+        "terrain": "ground"
+      },
+      "02-05": {
+        "terrain": "ground"
+      },
+      "02-06": {
+        "terrain": "ground"
+      },
+      "02-07": {
+        "terrain": "ground"
+      },
+      "02-08": {
+        "terrain": "height1",
+        "token": "upgrade"
+      },
+      "02-09": {
+        "terrain": "ground"
+      },
+      "02-10": {
+        "terrain": "ground"
+      },
+      "02-11": {
+        "terrain": "ground"
+      },
+      "02-12": {
+        "terrain": "ground"
+      },
+      "02-13": {
+        "terrain": "ground"
+      },
+      "02-14": {
+        "terrain": "ground"
+      },
+      "02-15": {
+        "terrain": "ground"
+      },
+      "03-01": {
+        "terrain": "ground"
+      },
+      "03-02": {
+        "terrain": "ground"
+      },
+      "03-03": {
+        "terrain": "ground"
+      },
+      "03-04": {
+        "terrain": "height2"
+      },
+      "03-05": {
+        "terrain": "height2",
+        "token": "upgrade"
+      },
+      "03-06": {
+        "terrain": "ground"
+      },
+      "03-07": {
+        "terrain": "ground"
+      },
+      "03-08": {
+        "terrain": "ground"
+      },
+      "03-09": {
+        "terrain": "ground"
+      },
+      "03-10": {
+        "terrain": "ground"
+      },
+      "03-11": {
+        "terrain": "height2",
+        "token": "upgrade"
+      },
+      "03-12": {
+        "terrain": "height2"
+      },
+      "03-13": {
+        "terrain": "ground"
+      },
+      "03-14": {
+        "terrain": "ground"
+      },
+      "03-15": {
+        "terrain": "ground"
+      },
+      "04-01": {
+        "terrain": "ground"
+      },
+      "04-02": {
+        "terrain": "ground"
+      },
+      "04-03": {
+        "terrain": "height2",
+        "token": "red_garrison"
+      },
+      "04-04": {
+        "terrain": "ground"
+      },
+      "04-05": {
+        "terrain": "ground"
+      },
+      "04-06": {
+        "terrain": "height1",
+        "token": "blue_garrison"
+      },
+      "04-07": {
+        "terrain": "ground"
+      },
+      "04-08": {
+        "terrain": "ground"
+      },
+      "04-09": {
+        "terrain": "ground"
+      },
+      "04-10": {
+        "terrain": "height1",
+        "token": "red_garrison"
+      },
+      "04-11": {
+        "terrain": "ground"
+      },
+      "04-12": {
+        "terrain": "ground"
+      },
+      "04-13": {
+        "terrain": "height2",
+        "token": "blue_garrison"
+      },
+      "04-14": {
+        "terrain": "ground"
+      },
+      "04-15": {
+        "terrain": "ground"
+      },
+      "05-01": {
+        "terrain": "ground"
+      },
+      "05-02": {
+        "terrain": "ground"
+      },
+      "05-03": {
+        "terrain": "ground",
+        "token": "objective",
+        "objective_number": 2,
+        "objective_vp": 5
+      },
+      "05-04": {
+        "terrain": "ground"
+      },
+      "05-05": {
+        "terrain": "height1"
+      },
+      "05-06": {
+        "terrain": "ground"
+      },
+      "05-07": {
+        "terrain": "ground"
+      },
+      "05-08": {
+        "terrain": "ground"
+      },
+      "05-09": {
+        "terrain": "ground"
+      },
+      "05-10": {
+        "terrain": "ground"
+      },
+      "05-11": {
+        "terrain": "height1"
+      },
+      "05-12": {
+        "terrain": "ground"
+      },
+      "05-13": {
+        "terrain": "ground",
+        "token": "objective",
+        "objective_number": 3,
+        "objective_vp": 5
+      },
+      "05-14": {
+        "terrain": "ground"
+      },
+      "05-15": {
+        "terrain": "ground"
+      },
+      "06-01": {
+        "terrain": "ground"
+      },
+      "06-02": {
+        "terrain": "ground"
+      },
+      "06-03": {
+        "terrain": "ground"
+      },
+      "06-04": {
+        "terrain": "ground"
+      },
+      "06-05": {
+        "terrain": "ground"
+      },
+      "06-06": {
+        "terrain": "ground"
+      },
+      "06-07": {
+        "terrain": "ground"
+      },
+      "06-08": {
+        "terrain": "height1",
+        "token": "blue_garrison"
+      },
+      "06-09": {
+        "terrain": "ground"
+      },
+      "06-10": {
+        "terrain": "ground"
+      },
+      "06-11": {
+        "terrain": "ground"
+      },
+      "06-12": {
+        "terrain": "ground"
+      },
+      "06-13": {
+        "terrain": "ground"
+      },
+      "06-14": {
+        "terrain": "ground"
+      },
+      "06-15": {
+        "terrain": "ground"
+      },
+      "07-01": {
+        "terrain": "height1",
+        "token": "energy"
+      },
+      "07-02": {
+        "terrain": "height2",
+        "token": "red_garrison"
+      },
+      "07-03": {
+        "terrain": "ground"
+      },
+      "07-04": {
+        "terrain": "height2",
+        "token": "upgrade"
+      },
+      "07-05": {
+        "terrain": "ground"
+      },
+      "07-06": {
+        "terrain": "ground",
+        "token": "blue_garrison"
+      },
+      "07-07": {
+        "terrain": "ground"
+      },
+      "07-08": {
+        "terrain": "ground",
+        "token": "objective",
+        "objective_number": 1,
+        "objective_vp": 5
+      },
+      "07-09": {
+        "terrain": "ground"
+      },
+      "07-10": {
+        "terrain": "ground",
+        "token": "red_garrison"
+      },
+      "07-11": {
+        "terrain": "ground"
+      },
+      "07-12": {
+        "terrain": "height2",
+        "token": "upgrade"
+      },
+      "07-13": {
+        "terrain": "ground"
+      },
+      "07-14": {
+        "terrain": "height2",
+        "token": "blue_garrison"
+      },
+      "07-15": {
+        "terrain": "height1",
+        "token": "upgrade"
+      },
+      "08-01": {
+        "terrain": "height1",
+        "token": "upgrade"
+      },
+      "08-02": {
+        "terrain": "ground"
+      },
+      "08-03": {
+        "terrain": "ground"
+      },
+      "08-04": {
+        "terrain": "ground"
+      },
+      "08-05": {
+        "terrain": "ground"
+      },
+      "08-06": {
+        "terrain": "ground"
+      },
+      "08-07": {
+        "terrain": "ground"
+      },
+      "08-08": {
+        "terrain": "height1",
+        "token": "red_garrison"
+      },
+      "08-09": {
+        "terrain": "ground"
+      },
+      "08-10": {
+        "terrain": "ground"
+      },
+      "08-11": {
+        "terrain": "ground"
+      },
+      "08-12": {
+        "terrain": "ground"
+      },
+      "08-13": {
+        "terrain": "ground"
+      },
+      "08-14": {
+        "terrain": "ground"
+      },
+      "08-15": {
+        "terrain": "height1",
+        "token": "energy"
+      },
+      "09-01": {
+        "terrain": "ground"
+      },
+      "09-02": {
+        "terrain": "ground"
+      },
+      "09-03": {
+        "terrain": "ground"
+      },
+      "09-04": {
+        "terrain": "ground"
+      },
+      "09-05": {
+        "terrain": "ground"
+      },
+      "09-06": {
+        "terrain": "ground"
+      },
+      "09-07": {
+        "terrain": "ground"
+      },
+      "09-08": {
+        "terrain": "ground"
+      },
+      "09-09": {
+        "terrain": "ground"
+      },
+      "09-10": {
+        "terrain": "ground"
+      },
+      "09-11": {
+        "terrain": "ground"
+      },
+      "09-12": {
+        "terrain": "ground"
+      },
+      "09-13": {
+        "terrain": "ground"
+      },
+      "09-14": {
+        "terrain": "ground"
+      },
+      "09-15": {
+        "terrain": "ground"
+      },
+      "10-01": {
+        "terrain": "ground"
+      },
+      "10-02": {
+        "terrain": "ground"
+      },
+      "10-03": {
+        "terrain": "ground",
+        "token": "objective",
+        "objective_number": 4,
+        "objective_vp": 5
+      },
+      "10-04": {
+        "terrain": "ground"
+      },
+      "10-05": {
+        "terrain": "height1"
+      },
+      "10-06": {
+        "terrain": "height1",
+        "token": "red_garrison"
+      },
+      "10-07": {
+        "terrain": "ground"
+      },
+      "10-08": {
+        "terrain": "ground"
+      },
+      "10-09": {
+        "terrain": "ground"
+      },
+      "10-10": {
+        "terrain": "height1",
+        "token": "blue_garrison"
+      },
+      "10-11": {
+        "terrain": "height1"
+      },
+      "10-12": {
+        "terrain": "ground"
+      },
+      "10-13": {
+        "terrain": "ground",
+        "token": "objective",
+        "objective_number": 5,
+        "objective_vp": 5
+      },
+      "10-14": {
+        "terrain": "ground"
+      },
+      "10-15": {
+        "terrain": "ground"
+      },
+      "11-01": {
+        "terrain": "ground"
+      },
+      "11-02": {
+        "terrain": "ground"
+      },
+      "11-03": {
+        "terrain": "height2",
+        "token": "blue_garrison"
+      },
+      "11-04": {
+        "terrain": "height2"
+      },
+      "11-05": {
+        "terrain": "ground"
+      },
+      "11-06": {
+        "terrain": "ground"
+      },
+      "11-07": {
+        "terrain": "ground"
+      },
+      "11-08": {
+        "terrain": "ground"
+      },
+      "11-09": {
+        "terrain": "ground"
+      },
+      "11-10": {
+        "terrain": "ground"
+      },
+      "11-11": {
+        "terrain": "ground"
+      },
+      "11-12": {
+        "terrain": "height2"
+      },
+      "11-13": {
+        "terrain": "height2",
+        "token": "red_garrison"
+      },
+      "11-14": {
+        "terrain": "ground"
+      },
+      "11-15": {
+        "terrain": "ground"
+      },
+      "12-01": {
+        "terrain": "ground"
+      },
+      "12-02": {
+        "terrain": "ground"
+      },
+      "12-03": {
+        "terrain": "ground"
+      },
+      "12-04": {
+        "terrain": "ground"
+      },
+      "12-05": {
+        "terrain": "height2",
+        "token": "upgrade"
+      },
+      "12-06": {
+        "terrain": "ground"
+      },
+      "12-07": {
+        "terrain": "ground"
+      },
+      "12-08": {
+        "terrain": "height1",
+        "token": "upgrade"
+      },
+      "12-09": {
+        "terrain": "ground"
+      },
+      "12-10": {
+        "terrain": "ground"
+      },
+      "12-11": {
+        "terrain": "height2",
+        "token": "upgrade"
+      },
+      "12-12": {
+        "terrain": "ground"
+      },
+      "12-13": {
+        "terrain": "ground"
+      },
+      "12-14": {
+        "terrain": "ground"
+      },
+      "12-15": {
+        "terrain": "ground"
+      },
+      "13-01": {
+        "terrain": "ground"
+      },
+      "13-02": {
+        "terrain": "ground"
+      },
+      "13-03": {
+        "terrain": "ground"
+      },
+      "13-04": {
+        "terrain": "ground"
+      },
+      "13-05": {
+        "terrain": "ground"
+      },
+      "13-06": {
+        "terrain": "ground"
+      },
+      "13-07": {
+        "terrain": "ground"
+      },
+      "13-08": {
+        "terrain": "height1"
+      },
+      "13-09": {
+        "terrain": "ground"
+      },
+      "13-10": {
+        "terrain": "ground"
+      },
+      "13-11": {
+        "terrain": "ground"
+      },
+      "13-12": {
+        "terrain": "ground"
+      },
+      "13-13": {
+        "terrain": "ground"
+      },
+      "13-14": {
+        "terrain": "ground"
+      },
+      "13-15": {
+        "terrain": "ground"
+      },
+      "14-01": {
+        "terrain": "ground",
+        "token": "blue_base"
+      },
+      "14-03": {
+        "terrain": "ground"
+      },
+      "14-05": {
+        "terrain": "ground"
+      },
+      "14-07": {
+        "terrain": "ground"
+      },
+      "14-09": {
+        "terrain": "ground"
+      },
+      "14-11": {
+        "terrain": "ground"
+      },
+      "14-13": {
+        "terrain": "ground"
+      },
+      "14-15": {
+        "terrain": "ground",
+        "token": "blue_base"
+      }
+    }
   }
 ]

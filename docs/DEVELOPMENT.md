@@ -1,6 +1,6 @@
 # Hangar development guide
 
-For ready-to-run packages, see [Hangar v1.4.1](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.1) or the [installation guide](../README.md#install-v141). The [v1.4.1 source](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/tree/v1.4.1) matches the published Windows and Android builds. The Android APK uses version code `10401`.
+For ready-to-run packages, see [Hangar v1.4.2](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/releases/tag/v1.4.2) or the [installation guide](../README.md#install-v142). The [v1.4.2 source](https://github.com/Peacecraftian/Gundam-Assemble-Hangar/tree/v1.4.2) matches the published Windows and Android builds. The Android APK uses version code `10402`.
 
 ## Develop and build
 

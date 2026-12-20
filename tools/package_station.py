@@ -89,9 +89,10 @@ def package():
                 for license_file in licenses:
                     bundle.write(pack / license_file, f"{PREFIX}/Launcher/Licenses/{component}/{license_file}")
             bundle.write(TEMPLATE / "README.txt", f"{PREFIX}/README.txt")
-            bundle.write(TEMPLATE / "StationStartup.ps1", f"{PREFIX}/Setup/StationStartup.ps1")
-            menu = (TEMPLATE / "StationStartup.cmd").read_text(encoding="ascii")
-            bundle.writestr(f"{PREFIX}/Setup/StationStartup.cmd", menu.replace("\n", "\r\n").encode("ascii"))
+            for utility in ("StationStartup", "CleanStationStartup"):
+                bundle.write(TEMPLATE / f"{utility}.ps1", f"{PREFIX}/Setup/{utility}.ps1")
+                menu = (TEMPLATE / f"{utility}.cmd").read_text(encoding="ascii")
+                bundle.writestr(f"{PREFIX}/Setup/{utility}.cmd", menu.replace("\n", "\r\n").encode("ascii"))
         with ZipFile(pending) as bundle:
             damaged = bundle.testzip()
             if damaged:

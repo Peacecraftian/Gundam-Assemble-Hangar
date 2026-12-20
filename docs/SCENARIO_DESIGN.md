@@ -32,6 +32,16 @@ Source filenames and SHA-256 (files supplied in `C:/Users/Zak/Downloads`; public
 
 Working renders, coordinate overlays and source metadata are under `.build/scenario-study-20261122/`; they are generated reference material, not runtime assets. Rules cross-check: `Rules/GA_Official Core Rulebook_en_1106.pdf`, v1.2, updated November 06, 2026, especially deployment p12, movement pp17–19, and scenario tokens pp44–47.
 
+## OP01 · Event Scenario 01 · Operation Shattered Vortex
+
+The 2026-12-18 Hangar briefing revision replaces the original “Shattered Vortex” entry with the saved Battlefield edit “Operation Shattered Vortex”. It shortens the overview and objectives while retaining the printed scenario ID, board, scoring, and all four pulses. The official ID remains `official-shattered-vortex` so older matches stay linked.
+
+The English sheet `OP01_EN_scenario01_SHATTERED VORTEX.pdf` was supplied on 2026-12-18. Its SHA-256 is `bd09de4cee863772b2545332341e8f0ec5fa613e7f524d614af44fd4c0a7712c`. The [board export](../authoring/scenarios/export-official-shattered-vortex.json) uses the Space palette. “Orbital Junction” is a location label derived from the mission text.
+
+- The source map has no elevation key. The two raised cyan bands were interpreted as Height 1 (darker, 18 hexes) and Height 2 (brighter, 16 hexes). The remaining 169 hexes are ground. Where tokens cover a tile, use the surrounding fill to check elevation.
+- The Singularity is Objective 1 at H07. Stabilization Nodes 2–5 occupy C05, M05, C10 and M10 respectively. Each is worth 5 VP per phase. Each side has two Bases and seven Garrisons. The map also holds ten Upgrades and two Energy. Preserve the Garrison colors shown on the sheet even where they break rotational symmetry.
+- The red and blue Timeline icons come from the printed token legend. Only the official scenario ID enables the Round 5 and 10 reminders in phases 1 and 2. Confirm control, immunity, Data Cores and pulse effects at the table. Record VP and defeats manually.
+
 ## What the boards actually show
 
 - Sleeping Leviathan, Azure Fang and Gravedigger retain strong 180-degree token pairing. Their scattered appearance is not proof of asymmetric resource access. Lockdown provides the clearer example of deliberately unpaired positions. Symmetry is a valid tool; our preference for less visibly symmetric new custom maps is a design choice.
